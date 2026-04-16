@@ -426,16 +426,58 @@ Pure functions only.
 
 ### 10.2 Risk (`risk/`)
 
-- **Staking:** `flat` or `capped_kelly` (default). Capped Kelly: `stake = min(kelly_cap * kelly_fraction, max_pct_bankroll) * bankroll`. Defaults: `kelly_cap=0.25`, `max_pct_bankroll=0.02`.
-- **Exposure caps** (applied after staking, deterministic scale-down):
-  - Per game across all markets
-  - Per sport per slate
-  - Per market type per slate
-  - Per player (props)
-  - Daily total units at risk
-  - Max recommendations per slate
-- When a cap binds, lower-EV recommendations are scaled first. Tested as a property: `sum(allocated) ≤ daily_cap` always holds.
-- **Risk score (0–100)** combines Kelly fraction, book/market reliability, data staleness, model uncertainty width, correlation to other active bets. Shown next to confidence; high-confidence / high-risk combos surface a warning.
+#### 10.2.1 Unit definition
+
+- `1 unit (u) = SBX_UNIT_PCT_BANKROLL * bankroll` (default **1%** of bankroll).
+- All stake outputs are reported primarily in units; dollar equivalents are shown alongside.
+
+#### 10.2.2 Tier-based unit ladder (primary stake recommendation)
+
+The report's primary "bet this many units" suggestion is derived from the confidence tier and edge magnitude — this is what the user sees first:
+
+| Confidence tier | Edge band | Straight-bet units | Parlay units |
+|---|---|---|---|
+| Very High | edge > 5% | **3.0 u** | 1.5 u |
+| Very High | edge ≤ 5% | **2.0 u** | 1.0 u |
+| High | any | **1.5 u** | 0.75 u |
+| Moderate | any | **1.0 u** | 0.5 u |
+| Low | any | **0.5 u** | 0.25 u |
+| Pass | — | **0 u** (not recommended) | 0 u |
+
+Ladder is fully config-tunable via env (`SBX_TIER_UNITS_*`). Parlays use the **halved ladder** by construction because joint-probability variance is higher.
+
+#### 10.2.3 Staking modes and final stake
+
+- **Staking modes** (config-selectable):
+  - `tiered` (default) — tier ladder is primary; Kelly acts as a sanity cap.
+  - `capped_kelly` — Kelly-first: `stake = min(kelly_cap * kelly_fraction, max_pct_bankroll) * bankroll`. Defaults: `kelly_cap=0.25`, `max_pct_bankroll=0.02`.
+  - `flat` — fixed units regardless of edge (useful for backtesting ROI cleanly).
+- **Final stake rule in `tiered` mode:**
+  ```
+  final_units = clamp(
+      desired = tier_units,
+      upper  = capped_kelly_units,   # never over-bet what Kelly says
+      lower  = 0.0
+  )
+  final_units = apply_exposure_caps(final_units)
+  ```
+  This preserves the intuitive "bet N units" display **and** prevents the system from recommending a large stake when the mathematical edge is thin. If Kelly says 0.3u but the tier says 2u, the system bets 0.3u and the report shows both numbers with a note.
+
+#### 10.2.4 Exposure caps
+
+Applied after staking, deterministic scale-down when a cap binds:
+- Per game across all markets
+- Per sport per slate
+- Per market type per slate
+- Per player (props)
+- Daily total units at risk
+- Max recommendations per slate
+
+When a cap binds, lower-EV recommendations are scaled down first. Tested as a property: `sum(allocated) ≤ daily_cap` always holds.
+
+#### 10.2.5 Risk score (0–100)
+
+Combines Kelly fraction, book/market reliability, data staleness, model uncertainty width, and correlation to other active bets. Shown next to confidence in the report; high-confidence / high-risk combos surface a warning line.
 
 ### 10.3 Parlay (`parlay/`)
 
@@ -537,10 +579,10 @@ Each fact carries `value`, `sample_size`, `window`, `as_of`. The formatter and t
 
 Plain-text panels built with `rich`:
 
-- **Straight-Bet Board** — one row per recommendation with all contract fields.
-- **Parlay Board** — grouped by template.
+- **Straight-Bet Board** — one row per recommendation with all contract fields, with **primary Suggested Stake column in units** (e.g. `2.0 u`) and a dollar equivalent column next to it. When Kelly caps the tier-based unit, both numbers are shown with a note (e.g. `2.0 u tier → 0.8 u after Kelly cap`).
+- **Parlay Board** — grouped by template; same unit-first stake display (using the halved parlay ladder).
 - **Passes Board** — game, market, reason code, detail.
-- **Reasoning & Context** per pick — top-3 feature contributions, 3–5 historical-context facts (with sample sizes), confidence breakdown showing which components drove the score up/down.
+- **Reasoning & Context** per pick — top-3 feature contributions, 3–5 historical-context facts (with sample sizes), confidence breakdown showing which components drove the score up/down, and the tier → unit decision explicitly shown (e.g. `Confidence: High (72) → 1.5 u suggested`).
 - **Slate Evaluation** (after `sbx evaluate`) — Brier, log loss, hit rate, reliability curve ASCII, ROI, CLV, category breakdowns.
 
 Fully readable without any LLM.
@@ -606,6 +648,19 @@ ANTHROPIC_MODEL=claude-sonnet-4-6
 
 # --- sports toggles ---
 SBX_SPORTS_ENABLED=mlb                # nba,nfl later
+
+# --- staking mode ---
+SBX_STAKING_MODE=tiered               # tiered | capped_kelly | flat
+
+# --- unit ladder (used in tiered mode) ---
+SBX_UNIT_PCT_BANKROLL=0.01            # 1u = 1% of bankroll
+SBX_TIER_UNITS_VERY_HIGH_HIGH_EDGE=3.0
+SBX_TIER_UNITS_VERY_HIGH=2.0
+SBX_TIER_UNITS_HIGH=1.5
+SBX_TIER_UNITS_MODERATE=1.0
+SBX_TIER_UNITS_LOW=0.5
+SBX_PARLAY_UNIT_FACTOR=0.5            # parlay units = straight units * factor
+SBX_HIGH_EDGE_THRESHOLD=0.05          # edge above this triggers the high-edge unit
 
 # --- risk defaults ---
 SBX_KELLY_CAP=0.25
