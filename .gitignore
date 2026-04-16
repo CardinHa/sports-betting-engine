@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+data/
+!data/.gitkeep
+.env
+*.db
+*.db-journal
+dist/
+build/
+*.egg-info/
