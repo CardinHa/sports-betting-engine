@@ -3,10 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 def edge_pct(prob: float, decimal_odds: float) -> float:
-    b = decimal_odds - 1.0
-    if b <= 0:
-        return prob - 1.0
-    return prob - (1.0 - prob) / b
+    implied = 1.0 / decimal_odds if decimal_odds > 1.0 else 1.0
+    return prob - implied
 
 
 def expected_value(prob: float, decimal_odds: float, stake: float = 1.0) -> float:
