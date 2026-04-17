@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -15,3 +14,7 @@ def _isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SBX_USE_MOCKS", "true")
     (tmp_path / "cache").mkdir(parents=True, exist_ok=True)
     (tmp_path / "models").mkdir(parents=True, exist_ok=True)
+    from sbx.core.config import get_settings
+    from sbx.data.db import reset_engine_for_tests
+    get_settings.cache_clear()
+    reset_engine_for_tests()
