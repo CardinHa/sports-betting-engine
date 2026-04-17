@@ -1,0 +1,46 @@
+import math
+
+import pytest
+from hypothesis import given, strategies as st
+
+from sbx.edge.odds import (
+    american_to_decimal,
+    american_to_implied,
+    decimal_to_american,
+    decimal_to_implied,
+    devig_two_way,
+)
+
+
+def test_american_to_decimal_known_values():
+    assert american_to_decimal(+100) == pytest.approx(2.0)
+    assert american_to_decimal(-110) == pytest.approx(1.9090909, rel=1e-4)
+    assert american_to_decimal(+150) == pytest.approx(2.5)
+
+
+def test_decimal_to_american_round_trip():
+    for a in (-250, -110, +100, +135, +300):
+        assert decimal_to_american(american_to_decimal(a)) == a
+
+
+def test_implied_probability_sums_exceed_one_for_vig():
+    p_home = american_to_implied(-150)
+    p_away = american_to_implied(+130)
+    assert p_home + p_away > 1.0
+
+
+def test_devig_two_way_normalizes_to_one():
+    ph, pa = devig_two_way(american_to_implied(-150), american_to_implied(+130))
+    assert ph + pa == pytest.approx(1.0, abs=1e-9)
+    assert ph > pa  # favorite stays favorite
+
+
+@given(st.integers(min_value=-10000, max_value=-101) | st.integers(min_value=100, max_value=10000))
+def test_implied_in_unit_interval(a):
+    p = american_to_implied(a)
+    assert 0.0 < p < 1.0
+
+
+def test_decimal_to_implied_inverse():
+    assert decimal_to_implied(2.0) == pytest.approx(0.5)
+    assert decimal_to_implied(1.5) == pytest.approx(1 / 1.5)
