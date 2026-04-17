@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from sbx.data.schema import Game, Odds, Team
+
+
+def upsert_team(session: Session, *, code: str, league: str, name: str, venue: str | None = None) -> Team:
+    t = session.get(Team, code)
+    if t is None:
+        t = Team(code=code, league=league, name=name, venue=venue)
+        session.add(t)
+    else:
+        t.league = league
+        t.name = name
+        if venue is not None:
+            t.venue = venue
+    session.flush()
+    return t
+
+
+def upsert_game(
+    session: Session,
+    *,
+    sport: str,
+    ext_id: str | None,
+    home_team: str,
+    away_team: str,
+    start_time_utc: datetime,
+    status: str = "scheduled",
+    venue: str | None = None,
+    source: str,
+    raw: dict | None = None,
+) -> Game:
+    g: Game | None = None
+    if ext_id:
+        g = session.scalar(select(Game).where(Game.ext_id == ext_id))
+    if g is None:
+        g = Game(
+            sport=sport,
+            ext_id=ext_id,
+            home_team=home_team,
+            away_team=away_team,
+            start_time_utc=start_time_utc,
+            status=status,
+            venue=venue,
+            source=source,
+            raw=raw,
+        )
+        session.add(g)
+    else:
+        g.home_team = home_team
+        g.away_team = away_team
+        g.start_time_utc = start_time_utc
+        g.status = status
+        g.venue = venue
+        g.raw = raw
+    session.flush()
+    return g
+
+
+def get_game_by_ext_id(session: Session, ext_id: str) -> Game | None:
+    return session.scalar(select(Game).where(Game.ext_id == ext_id))
+
+
+def list_games_for_date(session: Session, d: date, sport: str = "MLB") -> list[Game]:
+    start = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    return list(session.scalars(
+        select(Game).where(Game.sport == sport, Game.start_time_utc >= start, Game.start_time_utc < end)
+        .order_by(Game.start_time_utc)
+    ))
+
+
+def upsert_odds(
+    session: Session,
+    *,
+    game_id: int,
+    market: str,
+    side: str,
+    price_american: int,
+    book: str,
+    captured_at_utc: datetime,
+    line: float | None = None,
+) -> Odds:
+    o = Odds(
+        game_id=game_id,
+        market=market,
+        side=side,
+        line=line,
+        price_american=price_american,
+        book=book,
+        captured_at_utc=captured_at_utc,
+    )
+    session.add(o)
+    session.flush()
+    return o
+
+
+def latest_odds_for_game(session: Session, game_id: int, market: str, side: str, line: float | None = None) -> Odds | None:
+    stmt = select(Odds).where(Odds.game_id == game_id, Odds.market == market, Odds.side == side)
+    if line is not None:
+        stmt = stmt.where(Odds.line == line)
+    return session.scalar(stmt.order_by(Odds.captured_at_utc.desc()))
