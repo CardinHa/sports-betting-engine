@@ -37,3 +37,33 @@ def test_format_json_round_trips():
     parsed = json.loads(j)
     assert parsed["market"] == "moneyline"
     assert parsed["tier"] == "High"
+
+
+def test_format_evaluation_text():
+    from sbx.evaluation.grader import GradeResult
+    from sbx.evaluation.metrics import CalibrationBin, HitRateRow, RoiResult
+    from sbx.evaluation.report import EvaluationReport
+    from sbx.reporting.formatter import format_evaluation_text
+    from datetime import date
+
+    report = EvaluationReport(
+        date_from=date(2026, 4, 1),
+        date_to=date(2026, 4, 17),
+        grade_result=GradeResult(total=10, hits=6, misses=3, pushes=1, voids=0),
+        brier=0.218,
+        hit_rates=[
+            HitRateRow(group="moneyline", total=8, hits=5, rate=0.625),
+            HitRateRow(group="High", total=5, hits=3, rate=0.600),
+        ],
+        roi_flat=RoiResult(total_staked=10.0, total_returned=6.0, roi_pct=-40.0),
+        roi_tiered=RoiResult(total_staked=15.0, total_returned=9.0, roi_pct=-40.0),
+        calibration=[
+            CalibrationBin(bin_lower=0.5, bin_upper=0.6, mean_predicted=0.55, mean_observed=0.52, count=4),
+            CalibrationBin(bin_lower=0.6, bin_upper=0.7, mean_predicted=0.65, mean_observed=0.60, count=3),
+        ],
+    )
+    text = format_evaluation_text(report)
+    assert "EVALUATION REPORT" in text
+    assert "Brier" in text
+    assert "moneyline" in text
+    assert "ROI" in text

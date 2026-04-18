@@ -54,3 +54,63 @@ def format_day_summary(recs: list[dict]) -> str:
         for r in rejected:
             lines.append(f"  {r['game']} ({r['market']}/{r['side']}): {r.get('rationale', {}).get('gate_reason', 'n/a')}")
     return "\n".join(lines)
+
+
+def format_evaluation_text(report) -> str:
+    lines = []
+    lines.append(f"\n{'='*60}")
+    lines.append(f"  EVALUATION REPORT — {report.date_from} to {report.date_to}")
+    lines.append(f"{'='*60}")
+    gr = report.grade_result
+    lines.append(f"  Graded: {gr.total} recs ({gr.hits} hits, {gr.misses} misses, {gr.pushes} pushes, {gr.voids} voids)")
+    lines.append(f"  Brier Score: {report.brier:.3f}")
+    lines.append("")
+
+    market_rows = [r for r in report.hit_rates if "/" not in r.group and r.group[0].islower()]
+    tier_rows = [r for r in report.hit_rates if "/" not in r.group and r.group[0].isupper()]
+
+    if market_rows:
+        lines.append("  HIT RATE BY MARKET")
+        lines.append(f"  {'─'*40}")
+        for r in market_rows:
+            lines.append(f"  {r.group:<14} {r.hits}/{r.total}  {r.rate:.1%}")
+        lines.append("")
+
+    if tier_rows:
+        lines.append("  HIT RATE BY TIER")
+        lines.append(f"  {'─'*40}")
+        for r in tier_rows:
+            lines.append(f"  {r.group:<14} {r.hits}/{r.total}  {r.rate:.1%}")
+        lines.append("")
+
+    lines.append("  ROI")
+    lines.append(f"  {'─'*40}")
+    rf = report.roi_flat
+    rt = report.roi_tiered
+    lines.append(f"  Flat (1u):   {rf.roi_pct:+.1f}%  ({rf.total_staked:.1f}u staked → {rf.total_returned:.1f}u returned)")
+    lines.append(f"  Tiered:      {rt.roi_pct:+.1f}%  ({rt.total_staked:.1f}u staked → {rt.total_returned:.1f}u returned)")
+    lines.append("")
+
+    if report.calibration:
+        lines.append("  RELIABILITY CURVE")
+        lines.append(f"  {'─'*40}")
+        for b in report.calibration:
+            if b.count == 0:
+                continue
+            bar_len = int(b.mean_observed * 20)
+            bar = "█" * bar_len + "░" * (20 - bar_len)
+            lines.append(f"  {b.bin_lower:.2f}-{b.bin_upper:.2f}  {bar}  {b.mean_predicted:.0%} pred / {b.mean_observed:.0%} obs (n={b.count})")
+        lines.append("")
+
+    if report.parlay_hit_rates:
+        lines.append("  PARLAY HIT RATE BY LEGS")
+        lines.append(f"  {'─'*40}")
+        for r in report.parlay_hit_rates:
+            lines.append(f"  {r.num_legs} legs: {r.hits}/{r.total}  {r.rate:.1%}")
+        lines.append("")
+    else:
+        lines.append("  PARLAYS: no data yet — available after Wave 2d")
+        lines.append("")
+
+    lines.append(f"{'='*60}")
+    return "\n".join(lines)
