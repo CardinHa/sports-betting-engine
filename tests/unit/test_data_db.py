@@ -33,3 +33,21 @@ def test_migrate_creates_tables():
     with session_scope() as s:
         assert s.query(Game).count() == 1
         assert s.query(Odds).count() == 1
+
+
+def test_migrate_creates_evaluation_tables():
+    from sbx.data.db import get_engine, migrate
+    migrate()
+    engine = get_engine()
+    from sqlalchemy import inspect
+    insp = inspect(engine)
+    tables = insp.get_table_names()
+    assert "evaluation_runs" in tables
+    assert "calibration_points" in tables
+    assert "parlays" in tables
+    assert "parlay_legs" in tables
+    # Check grading columns on recommendations
+    cols = {c["name"] for c in insp.get_columns("recommendations")}
+    assert "result" in cols
+    assert "realized_units" in cols
+    assert "graded_at_utc" in cols

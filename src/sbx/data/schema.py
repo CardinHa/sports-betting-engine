@@ -136,6 +136,9 @@ class Recommendation(Base):
     model_version: Mapped[str] = mapped_column(String(32))
     rationale_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    result: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    realized_units: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    graded_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ActualResult(Base):
@@ -158,3 +161,69 @@ class CliAction(Base):
     ended_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     ok: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     error: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
+
+class EvaluationRun(Base):
+    __tablename__ = "evaluation_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sport: Mapped[str] = mapped_column(String(8), index=True)
+    date_from: Mapped[datetime] = mapped_column(DateTime)
+    date_to: Mapped[datetime] = mapped_column(DateTime)
+    model_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    total_recs: Mapped[int] = mapped_column(Integer)
+    total_graded: Mapped[int] = mapped_column(Integer)
+    brier_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    hit_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    roi_flat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    roi_tiered: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    metrics_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    calibration_points: Mapped[list["CalibrationPoint"]] = relationship(
+        back_populates="eval_run", cascade="all, delete-orphan"
+    )
+
+
+class CalibrationPoint(Base):
+    __tablename__ = "calibration_points"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    eval_run_id: Mapped[int] = mapped_column(Integer, ForeignKey("evaluation_runs.id", ondelete="CASCADE"), index=True)
+    bin_lower: Mapped[float] = mapped_column(Float)
+    bin_upper: Mapped[float] = mapped_column(Float)
+    mean_predicted: Mapped[float] = mapped_column(Float)
+    mean_observed: Mapped[float] = mapped_column(Float)
+    count: Mapped[int] = mapped_column(Integer)
+    eval_run: Mapped[EvaluationRun] = relationship(back_populates="calibration_points")
+
+
+class Parlay(Base):
+    __tablename__ = "parlays"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sport: Mapped[str] = mapped_column(String(8), index=True)
+    template: Mapped[str] = mapped_column(String(16))
+    num_legs: Mapped[int] = mapped_column(Integer)
+    joint_prob: Mapped[float] = mapped_column(Float)
+    market_joint_prob: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    corr_adjustment: Mapped[float] = mapped_column(Float)
+    payout_decimal: Mapped[float] = mapped_column(Float)
+    suggested_units: Mapped[float] = mapped_column(Float)
+    suggested_stake: Mapped[float] = mapped_column(Float)
+    confidence: Mapped[float] = mapped_column(Float)
+    tier: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="proposed")
+    result: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    realized_units: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    realized_payout: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    model_version: Mapped[str] = mapped_column(String(32))
+    created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    graded_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    legs: Mapped[list["ParlayLeg"]] = relationship(back_populates="parlay", cascade="all, delete-orphan")
+
+
+class ParlayLeg(Base):
+    __tablename__ = "parlay_legs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    parlay_id: Mapped[int] = mapped_column(Integer, ForeignKey("parlays.id", ondelete="CASCADE"), index=True)
+    recommendation_id: Mapped[int] = mapped_column(Integer, ForeignKey("recommendations.id"), index=True)
+    leg_order: Mapped[int] = mapped_column(Integer)
+    parlay: Mapped[Parlay] = relationship(back_populates="legs")
+    __table_args__ = (UniqueConstraint("parlay_id", "leg_order", name="uq_parlay_leg"),)
