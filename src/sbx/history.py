@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from sbx.data.db import session_scope
 from sbx.data.schema import ActualResult, Recommendation
+from sbx.evaluation.outcome import determine_outcome
 
 
 @dataclass(frozen=True)
@@ -38,27 +39,10 @@ def hit_rate_for_market(
             return HitRate(total=0, hits=0, rate=0.0)
         hits = 0
         for rec, res in rows:
-            if _did_hit(rec, res):
+            outcome = determine_outcome(
+                rec.market, rec.side, rec.line,
+                res.home_score, res.away_score, res.status,
+            )
+            if outcome == "hit":
                 hits += 1
         return HitRate(total=len(rows), hits=hits, rate=hits / len(rows))
-
-
-def _did_hit(rec: Recommendation, res: ActualResult) -> bool:
-    if rec.market == "moneyline":
-        diff = res.home_score - res.away_score
-        if rec.side == "home":
-            return diff > 0
-        return diff < 0
-    elif rec.market == "runline":
-        diff = res.home_score - res.away_score
-        line = rec.line or -1.5
-        if rec.side == "home":
-            return diff + line > 0
-        return -(diff) + abs(line) > 0
-    elif rec.market == "total":
-        total = res.home_score + res.away_score
-        line = rec.line or 8.5
-        if rec.side == "over":
-            return total > line
-        return total < line
-    return False
