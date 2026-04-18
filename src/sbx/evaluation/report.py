@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+
+from sbx.data.db import session_scope
+from sbx.data.schema import (
+    CalibrationPoint as CalibrationPointModel,
+    EvaluationRun,
+    Game,
+    Parlay,
+    Recommendation,
+)
+from sbx.evaluation.grader import GradeResult, grade_recommendations
+from sbx.evaluation.metrics import (
+    CalibrationBin,
+    HitRateRow,
+    RoiResult,
+    brier_score,
+    hit_rate_breakdown,
+    reliability_curve,
+    roi_flat,
+    roi_tiered,
+)
+from sbx.evaluation.parlay_metrics import (
+    CorrFlag,
+    ParlayHitRateRow,
+    ParlayPayoutRow,
+    ParlayProbRow,
+    parlay_correlation_flags,
+    parlay_hit_rate_by_legs,
+    parlay_payout_analysis,
+    parlay_prob_analysis,
+)
+
+
+@dataclass
+class EvaluationReport:
+    date_from: date
+    date_to: date
+    grade_result: GradeResult
+    brier: float
+    hit_rates: list[HitRateRow]
+    roi_flat: RoiResult
+    roi_tiered: RoiResult
+    calibration: list[CalibrationBin]
+    parlay_hit_rates: list[ParlayHitRateRow] = field(default_factory=list)
+    parlay_payouts: list[ParlayPayoutRow] = field(default_factory=list)
+    parlay_probs: list[ParlayProbRow] = field(default_factory=list)
+    parlay_corr_flags: list[CorrFlag] = field(default_factory=list)
+
+
+def build_evaluation_report(
+    date_from: date,
+    date_to: date,
+    model_version: str | None = None,
+) -> EvaluationReport:
+    gr = grade_recommendations(date_from, date_to)
+
+    start_dt = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
+    end_dt = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+
+    with session_scope() as s:
+        stmt = s.query(Recommendation).join(Game, Recommendation.game_id == Game.id).filter(
+            Game.start_time_utc >= start_dt,
+            Game.start_time_utc < end_dt,
+            Recommendation.result.isnot(None),
+        )
+        if model_version:
+            stmt = stmt.filter(Recommendation.model_version == model_version)
+        recs_orm = stmt.all()
+
+        rec_dicts = [
+            {
+                "model_prob": r.model_prob,
+                "result": r.result,
+                "market": r.market,
+                "tier": r.tier,
+                "suggested_units": r.suggested_units,
+                "status": r.status,
+                "model_version": r.model_version,
+            }
+            for r in recs_orm
+        ]
+
+        b = brier_score(rec_dicts)
+        hr_market = hit_rate_breakdown(rec_dicts, "market")
+        hr_tier = hit_rate_breakdown(rec_dicts, "tier")
+        hit_rates = hr_market + hr_tier
+        rf = roi_flat(rec_dicts)
+        rt = roi_tiered(rec_dicts)
+        cal = reliability_curve(rec_dicts, n_bins=10)
+
+        parlay_orm = s.query(Parlay).filter(
+            Parlay.created_at_utc >= start_dt,
+            Parlay.created_at_utc < end_dt,
+            Parlay.result.isnot(None),
+        ).all()
+        parlay_dicts = [
+            {
+                "id": p.id,
+                "num_legs": p.num_legs,
+                "template": p.template,
+                "result": p.result,
+                "status": p.status,
+                "joint_prob": p.joint_prob,
+                "market_joint_prob": p.market_joint_prob,
+                "corr_adjustment": p.corr_adjustment,
+                "payout_decimal": p.payout_decimal,
+                "suggested_stake": p.suggested_stake,
+                "realized_payout": p.realized_payout or 0.0,
+            }
+            for p in parlay_orm
+        ]
+
+        p_hr = parlay_hit_rate_by_legs(parlay_dicts)
+        p_pay = parlay_payout_analysis(parlay_dicts)
+        p_prob = parlay_prob_analysis(parlay_dicts)
+        p_corr = parlay_correlation_flags(parlay_dicts)
+
+        now = datetime.now(tz=timezone.utc)
+        total_recs = len(rec_dicts)
+        total_graded = sum(1 for r in rec_dicts if r["result"] is not None)
+        overall_hr = sum(1 for r in rec_dicts if r["result"] == "hit" and r["status"] == "settled")
+        settled_count = sum(1 for r in rec_dicts if r["status"] == "settled")
+
+        run = EvaluationRun(
+            sport="MLB",
+            date_from=start_dt,
+            date_to=end_dt,
+            model_version=model_version,
+            total_recs=total_recs,
+            total_graded=total_graded,
+            brier_score=round(b, 6),
+            hit_rate=round(overall_hr / settled_count, 4) if settled_count > 0 else None,
+            roi_flat=rf.roi_pct,
+            roi_tiered=rt.roi_pct,
+            metrics_json={
+                "hit_rates_market": [{"group": r.group, "total": r.total, "hits": r.hits, "rate": r.rate} for r in hr_market],
+                "hit_rates_tier": [{"group": r.group, "total": r.total, "hits": r.hits, "rate": r.rate} for r in hr_tier],
+            },
+            created_at_utc=now,
+        )
+        s.add(run)
+        s.flush()
+
+        for cb in cal:
+            s.add(CalibrationPointModel(
+                eval_run_id=run.id,
+                bin_lower=cb.bin_lower,
+                bin_upper=cb.bin_upper,
+                mean_predicted=cb.mean_predicted,
+                mean_observed=cb.mean_observed,
+                count=cb.count,
+            ))
+
+    return EvaluationReport(
+        date_from=date_from,
+        date_to=date_to,
+        grade_result=gr,
+        brier=b,
+        hit_rates=hit_rates,
+        roi_flat=rf,
+        roi_tiered=rt,
+        calibration=cal,
+        parlay_hit_rates=p_hr,
+        parlay_payouts=p_pay,
+        parlay_probs=p_prob,
+        parlay_corr_flags=p_corr,
+    )
