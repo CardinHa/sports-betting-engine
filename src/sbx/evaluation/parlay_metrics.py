@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ParlayHitRateRow:
+    num_legs: int
+    total: int
+    hits: int
+    rate: float
+
+
+@dataclass(frozen=True)
+class ParlayPayoutRow:
+    template: str
+    total: int
+    expected_payout_avg: float
+    realized_payout_avg: float
+    edge_realized: float
+
+
+@dataclass(frozen=True)
+class ParlayProbRow:
+    template: str
+    num_legs: int
+    avg_model_prob: float
+    avg_market_prob: float
+    prob_gap: float
+
+
+@dataclass(frozen=True)
+class CorrFlag:
+    parlay_id: int
+    corr_adjustment: float
+    result: str
+    note: str
+
+
+def parlay_hit_rate_by_legs(parlays: list[dict]) -> list[ParlayHitRateRow]:
+    if not parlays:
+        return []
+    groups: dict[int, list[dict]] = defaultdict(list)
+    for p in parlays:
+        if p.get("status") == "settled":
+            groups[p["num_legs"]].append(p)
+    rows = []
+    for legs, group in sorted(groups.items()):
+        hits = sum(1 for p in group if p["result"] == "hit")
+        rows.append(ParlayHitRateRow(num_legs=legs, total=len(group), hits=hits,
+                                      rate=hits / len(group) if group else 0.0))
+    return rows
+
+
+def parlay_payout_analysis(parlays: list[dict]) -> list[ParlayPayoutRow]:
+    if not parlays:
+        return []
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for p in parlays:
+        if p.get("status") == "settled":
+            groups[p["template"]].append(p)
+    rows = []
+    for tpl, group in sorted(groups.items()):
+        exp_avg = sum(p["payout_decimal"] * p["suggested_stake"] for p in group) / len(group)
+        real_avg = sum(p["realized_payout"] for p in group) / len(group)
+        edge = ((real_avg - exp_avg) / exp_avg * 100) if exp_avg > 0 else 0.0
+        rows.append(ParlayPayoutRow(template=tpl, total=len(group),
+                                     expected_payout_avg=round(exp_avg, 2),
+                                     realized_payout_avg=round(real_avg, 2),
+                                     edge_realized=round(edge, 2)))
+    return rows
+
+
+def parlay_prob_analysis(parlays: list[dict]) -> list[ParlayProbRow]:
+    if not parlays:
+        return []
+    groups: dict[tuple[str, int], list[dict]] = defaultdict(list)
+    for p in parlays:
+        if p.get("status") == "settled":
+            groups[(p["template"], p["num_legs"])].append(p)
+    rows = []
+    for (tpl, legs), group in sorted(groups.items()):
+        avg_model = sum(p["joint_prob"] for p in group) / len(group)
+        avg_market = sum(p.get("market_joint_prob", 0.0) or 0.0 for p in group) / len(group)
+        rounded_model = round(avg_model, 4)
+        rounded_market = round(avg_market, 4)
+        rows.append(ParlayProbRow(template=tpl, num_legs=legs,
+                                   avg_model_prob=rounded_model,
+                                   avg_market_prob=rounded_market,
+                                   prob_gap=rounded_model - rounded_market))
+    return rows
+
+
+def parlay_correlation_flags(parlays: list[dict], threshold: float = 0.15) -> list[CorrFlag]:
+    if not parlays:
+        return []
+    flags = []
+    for i, p in enumerate(parlays):
+        if p.get("status") != "settled":
+            continue
+        if p["corr_adjustment"] > threshold:
+            pid = p.get("id", i)
+            note = (f"high correlation adjustment ({p['corr_adjustment']:.2f}) and "
+                    f"{'missed' if p['result'] == 'miss' else 'hit'} — "
+                    f"{'independence assumption may be wrong' if p['result'] == 'miss' else 'correlation worked in favor'}")
+            flags.append(CorrFlag(parlay_id=pid, corr_adjustment=p["corr_adjustment"],
+                                   result=p["result"], note=note))
+    return flags
