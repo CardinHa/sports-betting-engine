@@ -115,3 +115,11 @@ class RecommendationDTO(_Base):
     @classmethod
     def _tz(cls, v: datetime) -> datetime:
         return cls._require_tz(v)
+
+
+class GameResultDTO(_Base):
+    ext_id: str
+    home_score: int
+    away_score: int
+    status: Literal["final", "postponed", "suspended"]
+    source: str

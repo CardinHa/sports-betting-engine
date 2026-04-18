@@ -39,3 +39,10 @@ def test_odds_quote_dto():
 def test_weather_dto_optionals_ok():
     w = WeatherDTO(source="mock", captured_at_utc=datetime.now(tz=timezone.utc))
     assert w.temperature_f is None
+
+
+def test_game_result_dto():
+    from sbx.schemas import GameResultDTO
+    r = GameResultDTO(ext_id="TEST-1", home_score=5, away_score=3, status="final", source="mock")
+    assert r.home_score == 5
+    assert r.status == "final"

@@ -5,7 +5,7 @@ from typing import Protocol, runtime_checkable
 
 from sbx.core.config import get_settings
 from sbx.core.errors import ProviderError
-from sbx.schemas import GameDTO, OddsQuoteDTO, PlayerStatDTO, WeatherDTO
+from sbx.schemas import GameDTO, GameResultDTO, OddsQuoteDTO, PlayerStatDTO, WeatherDTO
 
 
 @runtime_checkable
@@ -26,6 +26,11 @@ class WeatherProvider(Protocol):
 @runtime_checkable
 class PlayerStatsProvider(Protocol):
     def fetch_recent(self, team_code: str, as_of: date) -> list[PlayerStatDTO]: ...
+
+
+@runtime_checkable
+class ResultsProvider(Protocol):
+    def fetch_results(self, on_date: date) -> list["GameResultDTO"]: ...
 
 
 class _Registry:
