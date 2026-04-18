@@ -61,16 +61,20 @@ def register_default_providers() -> None:
         from sbx.providers.mock.mock_players import MockPlayerStatsProvider
         from sbx.providers.mock.mock_schedule import MockScheduleProvider
         from sbx.providers.mock.mock_weather import MockWeatherProvider
+        from sbx.providers.mock.mock_results import MockResultsProvider
         provider_registry.register("schedule", "MLB", MockScheduleProvider())
         provider_registry.register("odds", "MLB", MockOddsProvider())
         provider_registry.register("weather", "MLB", MockWeatherProvider())
         provider_registry.register("players", "MLB", MockPlayerStatsProvider())
+        provider_registry.register("results", "MLB", MockResultsProvider())
         return
     from sbx.providers.mock.mock_schedule import MockScheduleProvider
     from sbx.providers.mock.mock_odds import MockOddsProvider
     from sbx.providers.mock.mock_weather import MockWeatherProvider
     from sbx.providers.mock.mock_players import MockPlayerStatsProvider
+    from sbx.providers.mock.mock_results import MockResultsProvider
     provider_registry.register("schedule", "MLB", MockScheduleProvider())
     provider_registry.register("odds", "MLB", MockOddsProvider())
     provider_registry.register("weather", "MLB", MockWeatherProvider())
     provider_registry.register("players", "MLB", MockPlayerStatsProvider())
+    provider_registry.register("results", "MLB", MockResultsProvider())
