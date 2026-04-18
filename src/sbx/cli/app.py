@@ -13,7 +13,10 @@ from sbx.data.schema import Recommendation, Game
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
 from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
-from sbx.reporting.formatter import format_day_summary, format_recommendation_json
+from sbx.evaluation.grader import grade_recommendations
+from sbx.evaluation.report import build_evaluation_report
+from sbx.pipelines.results_mlb import ingest_results_mlb
+from sbx.reporting.formatter import format_day_summary, format_evaluation_text, format_recommendation_json
 
 app = typer.Typer(name="sbx", help="Sports Betting Engine — MLB research & recommendations")
 console = Console()
@@ -123,6 +126,54 @@ def show(
             console.print(format_recommendation_json(rd))
     else:
         console.print(format_day_summary(rec_dicts))
+
+
+@app.command()
+def results(
+    date_str: Optional[str] = typer.Option(None, "--date", "-d", help="YYYY-MM-DD (default: yesterday UTC)"),
+) -> None:
+    """Ingest actual MLB results for a date."""
+    _setup()
+    d = _parse_date(date_str)
+    console.print(f"Ingesting results for {d.isoformat()}...")
+    result = ingest_results_mlb(d)
+    console.print(f"[green]Done.[/] {result.results_stored} results stored, {result.games_not_found} games not found.")
+    if result.errors:
+        for e in result.errors:
+            console.print(f"[yellow]Warning:[/] {e}")
+
+
+@app.command()
+def grade(
+    date_from: str = typer.Option(..., "--from", help="Start date YYYY-MM-DD"),
+    date_to: str = typer.Option(..., "--to", help="End date YYYY-MM-DD"),
+) -> None:
+    """Grade recommendations against actual results."""
+    _setup()
+    df = date.fromisoformat(date_from)
+    dt = date.fromisoformat(date_to)
+    console.print(f"Grading recommendations from {df} to {dt}...")
+    result = grade_recommendations(df, dt)
+    console.print(
+        f"[green]Done.[/] {result.total} graded: "
+        f"{result.hits} hits, {result.misses} misses, "
+        f"{result.pushes} pushes, {result.voids} voids."
+    )
+
+
+@app.command()
+def evaluate(
+    date_from: str = typer.Option(..., "--from", help="Start date YYYY-MM-DD"),
+    date_to: str = typer.Option(..., "--to", help="End date YYYY-MM-DD"),
+    model_version: Optional[str] = typer.Option(None, "--model-version", "-m"),
+) -> None:
+    """Grade + evaluate recommendations and display metrics report."""
+    _setup()
+    df = date.fromisoformat(date_from)
+    dt = date.fromisoformat(date_to)
+    console.print(f"Evaluating recommendations from {df} to {dt}...")
+    report = build_evaluation_report(df, dt, model_version=model_version)
+    console.print(format_evaluation_text(report))
 
 
 def main() -> None:
