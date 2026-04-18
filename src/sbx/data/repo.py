@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sbx.data.schema import Game, Odds, Team
+from sbx.data.schema import ActualResult, Game, Odds, Team
 
 
 def upsert_team(session: Session, *, code: str, league: str, name: str, venue: str | None = None) -> Team:
@@ -105,3 +105,31 @@ def latest_odds_for_game(session: Session, game_id: int, market: str, side: str,
     if line is not None:
         stmt = stmt.where(Odds.line == line)
     return session.scalar(stmt.order_by(Odds.captured_at_utc.desc()))
+
+
+def upsert_actual_result(
+    session: Session,
+    *,
+    game_id: int,
+    home_score: int,
+    away_score: int,
+    status: str,
+    settled_at_utc: datetime,
+    source: str,
+) -> ActualResult:
+    existing = session.scalar(select(ActualResult).where(ActualResult.game_id == game_id))
+    if existing is None:
+        ar = ActualResult(
+            game_id=game_id, home_score=home_score, away_score=away_score,
+            status=status, settled_at_utc=settled_at_utc, source=source,
+        )
+        session.add(ar)
+    else:
+        existing.home_score = home_score
+        existing.away_score = away_score
+        existing.status = status
+        existing.settled_at_utc = settled_at_utc
+        existing.source = source
+        ar = existing
+    session.flush()
+    return ar
