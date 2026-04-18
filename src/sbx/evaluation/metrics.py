@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class HitRateRow:
+    group: str
+    total: int
+    hits: int
+    rate: float
+
+
+@dataclass(frozen=True)
+class RoiResult:
+    total_staked: float
+    total_returned: float
+    roi_pct: float
+
+
+@dataclass(frozen=True)
+class CalibrationBin:
+    bin_lower: float
+    bin_upper: float
+    mean_predicted: float
+    mean_observed: float
+    count: int
+
+
+def brier_score(recs: list[dict]) -> float:
+    if not recs:
+        return 0.0
+    total = 0.0
+    for r in recs:
+        outcome = 1.0 if r["result"] == "hit" else 0.0
+        total += (r["model_prob"] - outcome) ** 2
+    return total / len(recs)
+
+
+def hit_rate_breakdown(recs: list[dict], group_by: str) -> list[HitRateRow]:
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in recs:
+        if r.get("status") not in ("settled",):
+            continue
+        if group_by == "market":
+            key = r["market"]
+        elif group_by == "tier":
+            key = r["tier"]
+        elif group_by == "market_tier":
+            key = f"{r['market']}/{r['tier']}"
+        elif group_by == "model_version":
+            key = r.get("model_version", "unknown")
+        else:
+            key = "all"
+        groups[key].append(r)
+
+    rows = []
+    for name, group_recs in sorted(groups.items()):
+        hits = sum(1 for r in group_recs if r["result"] == "hit")
+        total = len(group_recs)
+        rows.append(HitRateRow(group=name, total=total, hits=hits, rate=hits / total if total else 0.0))
+    return rows
+
+
+def roi_flat(recs: list[dict]) -> RoiResult:
+    settled = [r for r in recs if r.get("status") == "settled"]
+    staked = float(len(settled))
+    returned = sum(1.0 if r["result"] == "hit" else 0.0 for r in settled)
+    pct = ((returned - staked) / staked * 100) if staked > 0 else 0.0
+    return RoiResult(total_staked=staked, total_returned=returned, roi_pct=round(pct, 2))
+
+
+def roi_tiered(recs: list[dict]) -> RoiResult:
+    settled = [r for r in recs if r.get("status") == "settled"]
+    staked = sum(r["suggested_units"] for r in settled)
+    returned = sum(r["suggested_units"] if r["result"] == "hit" else 0.0 for r in settled)
+    pct = ((returned - staked) / staked * 100) if staked > 0 else 0.0
+    return RoiResult(total_staked=round(staked, 4), total_returned=round(returned, 4), roi_pct=round(pct, 2))
+
+
+def reliability_curve(recs: list[dict], n_bins: int = 10) -> list[CalibrationBin]:
+    bins: list[CalibrationBin] = []
+    width = 1.0 / n_bins
+    for i in range(n_bins):
+        lo = i * width
+        hi = (i + 1) * width
+        in_bin = [r for r in recs if lo <= r["model_prob"] < hi or (i == n_bins - 1 and r["model_prob"] == hi)]
+        if not in_bin:
+            bins.append(CalibrationBin(bin_lower=lo, bin_upper=hi, mean_predicted=0.0, mean_observed=0.0, count=0))
+            continue
+        mean_pred = sum(r["model_prob"] for r in in_bin) / len(in_bin)
+        mean_obs = sum(1.0 if r["result"] == "hit" else 0.0 for r in in_bin) / len(in_bin)
+        bins.append(CalibrationBin(bin_lower=lo, bin_upper=hi, mean_predicted=round(mean_pred, 4),
+                                    mean_observed=round(mean_obs, 4), count=len(in_bin)))
+    return bins
