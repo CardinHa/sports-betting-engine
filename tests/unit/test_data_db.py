@@ -51,3 +51,41 @@ def test_migrate_creates_evaluation_tables():
     assert "result" in cols
     assert "realized_units" in cols
     assert "graded_at_utc" in cols
+
+
+def test_migrate_adds_missing_columns_to_existing_table(tmp_path, monkeypatch):
+    """migrate() must ALTER existing tables when schema gains new columns."""
+    from sqlalchemy import create_engine, inspect, text
+
+    db_file = tmp_path / "old.db"
+    eng = create_engine(f"sqlite:///{db_file}", future=True)
+    with eng.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE recommendations ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "game_id INTEGER NOT NULL,"
+            "sport VARCHAR(8) NOT NULL,"
+            "market VARCHAR(16) NOT NULL,"
+            "side VARCHAR(16) NOT NULL,"
+            "price_american INTEGER NOT NULL,"
+            "model_prob FLOAT NOT NULL,"
+            "market_prob FLOAT NOT NULL,"
+            "edge FLOAT NOT NULL,"
+            "ev FLOAT NOT NULL,"
+            "kelly_fraction FLOAT NOT NULL,"
+            "suggested_units FLOAT NOT NULL,"
+            "suggested_stake FLOAT NOT NULL,"
+            "confidence FLOAT NOT NULL,"
+            "tier VARCHAR(16) NOT NULL,"
+            "risk_score FLOAT NOT NULL,"
+            "status VARCHAR(16) NOT NULL,"
+            "model_version VARCHAR(32) NOT NULL,"
+            "created_at_utc DATETIME NOT NULL"
+            ")"
+        ))
+
+    from sbx.data.db import migrate
+    migrate(eng)
+
+    cols = {c["name"] for c in inspect(eng).get_columns("recommendations")}
+    assert {"result", "realized_units", "graded_at_utc", "rationale_json", "line"}.issubset(cols)

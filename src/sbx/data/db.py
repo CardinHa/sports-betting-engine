@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbx.core.config import get_settings
@@ -29,6 +29,30 @@ def get_engine() -> Engine:
 def migrate(engine: Engine | None = None) -> None:
     eng = engine or get_engine()
     Base.metadata.create_all(eng)
+    _add_missing_columns(eng)
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """Idempotently add columns declared on models but missing from existing tables.
+
+    SQLAlchemy's create_all doesn't alter existing tables, so schema additions made
+    after the DB was first created need explicit ALTER TABLE for each new column.
+    SQLite ALTER TABLE ADD COLUMN is fine as long as added columns are nullable or
+    have a constant default — both hold for our grading/evaluation additions.
+    """
+    insp = inspect(engine)
+    existing_tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue
+            existing_cols = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing_cols:
+                    continue
+                col_type = col.type.compile(dialect=engine.dialect)
+                nullable = "" if col.nullable else " NOT NULL"
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col_type}{nullable}'))
 
 
 @contextmanager
