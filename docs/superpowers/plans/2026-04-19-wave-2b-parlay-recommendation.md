@@ -162,7 +162,7 @@ def _build_rec(
     rationale = {
         "model_prob": round(model_prob, 4),
         "fair_prob": round(fair_prob, 4),
-        "market_prob": round(vr.p_market, 4) if hasattr(vr, "p_market") else None,
+        "market_prob": round(american_to_implied(quote.price_american), 4),
         "edge": round(vr.edge, 4),
         "ev": round(vr.ev, 4),
         "gate_reason": gate.reason,
