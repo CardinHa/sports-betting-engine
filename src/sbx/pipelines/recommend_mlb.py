@@ -26,6 +26,70 @@ log = get_logger(__name__)
 _MODEL_VERSION = "wave1-baseline-v1"
 
 
+def _build_rec(
+    *,
+    game,
+    market: str,
+    side: str,
+    line: float | None,
+    model_prob: float,
+    fair_prob: float,
+    quote,
+    expected_total: float,
+    now: datetime,
+) -> tuple[Recommendation, bool]:
+    """Return (Recommendation, approved). Caller persists and tallies."""
+    dec = american_to_decimal(quote.price_american)
+    vr = ValueResult.compute(model_prob, dec)
+
+    hr = hit_rate_for_market(market, side, last_n=50)
+    ci = ConfidenceInput(
+        calibration_score=0.70,
+        model_agreement=0.80,
+        uncertainty_width=0.12,
+        data_completeness=0.90,
+        data_freshness=0.85,
+        historical_hit_rate=hr.rate if hr.total > 0 else 0.50,
+        market_reliability=0.80,
+    )
+    conf = compute_confidence(ci)
+    tier = tier_label(conf)
+    risk = compute_risk_score(edge=vr.edge, confidence=conf, tier=tier)
+    s_cfg = get_settings()
+    units = suggest_units(tier=tier, edge=vr.edge, kelly_fraction=vr.kelly)
+    stake = units * s_cfg.unit_size
+
+    gate = final_gate(
+        edge=vr.edge, ev=vr.ev, confidence=conf, tier=tier,
+        suggested_units=units, risk_score=risk,
+    )
+    status = "proposed" if gate.approved else "rejected"
+
+    rationale = {
+        "model_prob": round(model_prob, 4),
+        "fair_prob": round(fair_prob, 4),
+        "market_prob": round(vr.p_market, 4) if hasattr(vr, "p_market") else None,
+        "edge": round(vr.edge, 4),
+        "ev": round(vr.ev, 4),
+        "gate_reason": gate.reason,
+        "hit_rate": {"total": hr.total, "hits": hr.hits, "rate": round(hr.rate, 3)} if hr.total > 0 else None,
+        "expected_total": round(expected_total, 2),
+    }
+
+    rec = Recommendation(
+        game_id=game.id, sport="MLB", market=market, side=side, line=line,
+        price_american=quote.price_american,
+        model_prob=round(model_prob, 6), market_prob=round(fair_prob, 6),
+        edge=round(vr.edge, 6), ev=round(vr.ev, 6),
+        kelly_fraction=round(vr.kelly, 6),
+        suggested_units=round(units, 2), suggested_stake=round(stake, 2),
+        confidence=conf, tier=tier, risk_score=risk,
+        status=status, model_version=_MODEL_VERSION,
+        rationale_json=rationale, created_at_utc=now,
+    )
+    return rec, gate.approved
+
+
 @dataclass
 class RecommendResult:
     total_evaluated: int = 0
@@ -36,7 +100,6 @@ class RecommendResult:
 
 def recommend_mlb_day(on_date: date) -> RecommendResult:
     result = RecommendResult()
-    s_cfg = get_settings()
 
     with session_scope() as s:
         games = list_games_for_date(s, on_date, sport="MLB")
@@ -101,74 +164,55 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
         ml_probs = ml_model.predict_proba(X_ml)
         total_preds = totals_model.predict_total(X_tot)
 
-        now = datetime.now(tz=timezone.utc)
-
         for idx, ((g, g_dto), fs) in enumerate(zip(valid_games, all_feats)):
             result.total_evaluated += 1
             odds = odds_map.get(g_dto.ext_id or "", [])
-            ml_home_quote = next((o for o in odds if o.market == "moneyline" and o.side == "home"), None)
-            ml_away_quote = next((o for o in odds if o.market == "moneyline" and o.side == "away"), None)
+            now = datetime.now(tz=timezone.utc)
+            expected_total = float(total_preds[idx])
 
-            if not ml_home_quote or not ml_away_quote:
-                continue
+            # Moneyline home/away
+            ml_home_q = next((o for o in odds if o.market == "moneyline" and o.side == "home"), None)
+            ml_away_q = next((o for o in odds if o.market == "moneyline" and o.side == "away"), None)
+            if ml_home_q and ml_away_q:
+                home_prob = float(ml_probs[idx])
+                home_impl = american_to_implied(ml_home_q.price_american)
+                away_impl = american_to_implied(ml_away_q.price_american)
+                fair_home, fair_away = devig_two_way(home_impl, away_impl)
+                for side, mp, fp, q in [
+                    ("home", home_prob, fair_home, ml_home_q),
+                    ("away", 1.0 - home_prob, fair_away, ml_away_q),
+                ]:
+                    rec, approved = _build_rec(
+                        game=g, market="moneyline", side=side, line=None,
+                        model_prob=mp, fair_prob=fp, quote=q,
+                        expected_total=expected_total, now=now,
+                    )
+                    s.add(rec)
+                    if approved: result.approved += 1
+                    else: result.rejected += 1
 
-            home_prob = float(ml_probs[idx])
-            home_dec = american_to_decimal(ml_home_quote.price_american)
-            home_impl = american_to_implied(ml_home_quote.price_american)
-            away_impl = american_to_implied(ml_away_quote.price_american)
-            fair_home, fair_away = devig_two_way(home_impl, away_impl)
-
-            vr = ValueResult.compute(home_prob, home_dec)
-
-            hr = hit_rate_for_market("moneyline", "home", last_n=50)
-            ci = ConfidenceInput(
-                calibration_score=0.70,
-                model_agreement=0.80,
-                uncertainty_width=0.12,
-                data_completeness=0.90,
-                data_freshness=0.85,
-                historical_hit_rate=hr.rate if hr.total > 0 else 0.50,
-                market_reliability=0.80,
-            )
-            conf = compute_confidence(ci)
-            tier = tier_label(conf)
-            risk = compute_risk_score(edge=vr.edge, confidence=conf, tier=tier)
-            units = suggest_units(tier=tier, edge=vr.edge, kelly_fraction=vr.kelly)
-            stake = units * s_cfg.unit_size
-
-            gate = final_gate(
-                edge=vr.edge, ev=vr.ev, confidence=conf, tier=tier,
-                suggested_units=units, risk_score=risk,
-            )
-            status = "proposed" if gate.approved else "rejected"
-            if gate.approved:
-                result.approved += 1
-            else:
-                result.rejected += 1
-
-            rationale = {
-                "home_prob": round(home_prob, 4),
-                "fair_home": round(fair_home, 4),
-                "market_home": round(home_impl, 4),
-                "edge": round(vr.edge, 4),
-                "ev": round(vr.ev, 4),
-                "gate_reason": gate.reason,
-                "hit_rate": {"total": hr.total, "hits": hr.hits, "rate": round(hr.rate, 3)} if hr.total > 0 else None,
-                "expected_total": round(float(total_preds[idx]), 2),
-            }
-
-            rec = Recommendation(
-                game_id=g.id, sport="MLB", market="moneyline", side="home",
-                price_american=ml_home_quote.price_american,
-                model_prob=round(home_prob, 6), market_prob=round(fair_home, 6),
-                edge=round(vr.edge, 6), ev=round(vr.ev, 6),
-                kelly_fraction=round(vr.kelly, 6),
-                suggested_units=round(units, 2), suggested_stake=round(stake, 2),
-                confidence=conf, tier=tier, risk_score=risk,
-                status=status, model_version=_MODEL_VERSION,
-                rationale_json=rationale, created_at_utc=now,
-            )
-            s.add(rec)
+            # Totals over/under — pick a line from available odds
+            tot_over_q = next((o for o in odds if o.market == "total" and o.side == "over"), None)
+            tot_under_q = next((o for o in odds if o.market == "total" and o.side == "under"), None)
+            if tot_over_q and tot_under_q and tot_over_q.line is not None:
+                line = float(tot_over_q.line)
+                ou = totals_model.predict_over_under(X_tot[idx:idx+1], line)[0]
+                p_over, p_under = float(ou[0]), float(ou[1])
+                over_impl = american_to_implied(tot_over_q.price_american)
+                under_impl = american_to_implied(tot_under_q.price_american)
+                fair_over, fair_under = devig_two_way(over_impl, under_impl)
+                for side, mp, fp, q in [
+                    ("over", p_over, fair_over, tot_over_q),
+                    ("under", p_under, fair_under, tot_under_q),
+                ]:
+                    rec, approved = _build_rec(
+                        game=g, market="total", side=side, line=line,
+                        model_prob=mp, fair_prob=fp, quote=q,
+                        expected_total=expected_total, now=now,
+                    )
+                    s.add(rec)
+                    if approved: result.approved += 1
+                    else: result.rejected += 1
 
     log.info("recommend_complete", evaluated=result.total_evaluated,
              approved=result.approved, rejected=result.rejected)
