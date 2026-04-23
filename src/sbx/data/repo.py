@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sbx.data.schema import ActualResult, Game, Odds, Team
+from sbx.data.schema import ActualResult, Game, Odds, Parlay, ParlayLeg, Recommendation, Team
 
 
 def upsert_team(session: Session, *, code: str, league: str, name: str, venue: str | None = None) -> Team:
@@ -133,3 +133,57 @@ def upsert_actual_result(
         ar = existing
     session.flush()
     return ar
+
+
+def list_approved_recs_for_date(session: Session, on_date: date, sport: str = "MLB") -> list[Recommendation]:
+    start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    return list(
+        session.query(Recommendation)
+        .join(Game, Recommendation.game_id == Game.id)
+        .filter(
+            Recommendation.sport == sport,
+            Recommendation.status == "proposed",
+            Game.start_time_utc >= start,
+            Game.start_time_utc < end,
+        )
+        .all()
+    )
+
+
+def insert_parlay(
+    session: Session,
+    *,
+    candidate,  # ParlayCandidate — avoid circular import
+    suggested_units: float,
+    suggested_stake: float,
+    tier: str,
+    model_version: str,
+    created_at_utc: datetime,
+) -> int:
+    parlay = Parlay(
+        sport="MLB",
+        template=candidate.template,
+        num_legs=candidate.num_legs,
+        joint_prob=round(candidate.joint_prob, 6),
+        market_joint_prob=round(candidate.market_joint_prob, 6),
+        corr_adjustment=round(candidate.corr_adjustment, 6),
+        payout_decimal=round(candidate.payout_decimal, 4),
+        suggested_units=round(suggested_units, 4),
+        suggested_stake=round(suggested_stake, 2),
+        confidence=round(candidate.confidence, 2),
+        tier=tier,
+        status="proposed",
+        model_version=model_version,
+        created_at_utc=created_at_utc,
+    )
+    session.add(parlay)
+    session.flush()
+    for i, leg in enumerate(candidate.legs):
+        session.add(ParlayLeg(
+            parlay_id=parlay.id,
+            recommendation_id=leg.recommendation_id,
+            leg_order=i,
+        ))
+    session.flush()
+    return parlay.id
