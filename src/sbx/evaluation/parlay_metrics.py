@@ -92,7 +92,39 @@ def parlay_prob_analysis(parlays: list[dict]) -> list[ParlayProbRow]:
     return rows
 
 
-from sbx.evaluation.metrics import CalibrationBin
+from sbx.evaluation.metrics import CalibrationBin, RoiResult
+
+
+def parlay_roi_flat(parlays: list[dict]) -> RoiResult:
+    """Each settled parlay stakes 1.0u. Return is realized_payout / suggested_stake.
+
+    Treating the parlay as if you always bet 1u regardless of tier — this
+    answers 'would my parlay picks be profitable at fixed stake?'.
+    """
+    settled = [p for p in parlays if p.get("status") == "settled"]
+    if not settled:
+        return RoiResult(total_staked=0.0, total_returned=0.0, roi_pct=0.0)
+    staked = float(len(settled))
+    returned = 0.0
+    for p in settled:
+        stake = p.get("suggested_stake") or 0.0
+        payout = p.get("realized_payout") or 0.0
+        if stake > 0:
+            returned += payout / stake  # normalize to 1u
+    pct = ((returned - staked) / staked * 100) if staked > 0 else 0.0
+    return RoiResult(total_staked=round(staked, 4), total_returned=round(returned, 4), roi_pct=round(pct, 2))
+
+
+def parlay_roi_tiered(parlays: list[dict]) -> RoiResult:
+    """Honors suggested_units. total_returned = stake + sum(realized_units)."""
+    settled = [p for p in parlays if p.get("status") == "settled"]
+    if not settled:
+        return RoiResult(total_staked=0.0, total_returned=0.0, roi_pct=0.0)
+    staked = sum(p.get("suggested_units") or 0.0 for p in settled)
+    profit = sum(p.get("realized_units") or 0.0 for p in settled)
+    returned = staked + profit
+    pct = ((returned - staked) / staked * 100) if staked > 0 else 0.0
+    return RoiResult(total_staked=round(staked, 4), total_returned=round(returned, 4), roi_pct=round(pct, 2))
 
 
 def parlay_reliability_curve(parlays: list[dict], n_bins: int = 10) -> list[CalibrationBin]:
