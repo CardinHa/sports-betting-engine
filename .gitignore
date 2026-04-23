@@ -6,8 +6,10 @@ __pycache__/
 .mypy_cache/
 htmlcov/
 .coverage
-/data/
-!/data/.gitkeep
+/data/*.db
+/data/*.db-journal
+/data/*.db-shm
+/data/*.db-wal
 .env
 *.db
 *.db-journal
