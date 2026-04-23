@@ -156,16 +156,25 @@ def grade(
     date_from: str = typer.Option(..., "--from", help="Start date YYYY-MM-DD"),
     date_to: str = typer.Option(..., "--to", help="End date YYYY-MM-DD"),
 ) -> None:
-    """Grade recommendations against actual results."""
+    """Grade recommendations and parlays against actual results."""
     _setup()
     df = date.fromisoformat(date_from)
     dt = date.fromisoformat(date_to)
     console.print(f"Grading recommendations from {df} to {dt}...")
     result = grade_recommendations(df, dt)
     console.print(
-        f"[green]Done.[/] {result.total} graded: "
-        f"{result.hits} hits, {result.misses} misses, "
-        f"{result.pushes} pushes, {result.voids} voids."
+        f"[green]Recs graded:[/] {result.total} "
+        f"({result.hits} hits, {result.misses} misses, "
+        f"{result.pushes} pushes, {result.voids} voids)."
+    )
+
+    from sbx.evaluation.parlay_grader import grade_parlays
+    pr = grade_parlays(df, dt)
+    console.print(
+        f"[green]Parlays graded:[/] {pr.total} "
+        f"({pr.hits} hits, {pr.misses} misses, "
+        f"{pr.pushes} pushes, {pr.voids} voids; "
+        f"{pr.skipped_unsettled} skipped — legs not yet graded)."
     )
 
 

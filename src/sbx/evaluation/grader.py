@@ -22,7 +22,7 @@ class GradeResult:
 def grade_recommendations(date_from: date, date_to: date) -> GradeResult:
     result = GradeResult()
     start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc) + timedelta(days=1)
     now = datetime.now(tz=timezone.utc)
 
     with session_scope() as s:
