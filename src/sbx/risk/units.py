@@ -36,3 +36,15 @@ def suggest_units(
     kelly_units = (kelly_fraction * cap * br) / us if us > 0 else 0.0
     t = tier_units(tier, edge)
     return round(min(t, kelly_units), 4) if kelly_units > 0 else t
+
+
+def parlay_units(*, tier: str, edge: float = 0.0) -> float:
+    """Halved-ladder stake size for parlays.
+
+    Parlay variance is higher than straight-bet variance, so stakes are a
+    fraction (default 0.5) of the straight-bet tier units. Kelly is not
+    applied — joint Kelly is fragile for small N.
+    """
+    s = get_settings()
+    base = tier_units(tier, edge)
+    return round(base * s.parlay_unit_factor, 4)
