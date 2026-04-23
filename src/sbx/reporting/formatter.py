@@ -108,8 +108,41 @@ def format_evaluation_text(report) -> str:
         for r in report.parlay_hit_rates:
             lines.append(f"  {r.num_legs} legs: {r.hits}/{r.total}  {r.rate:.1%}")
         lines.append("")
-    else:
-        lines.append("  PARLAYS: no data yet — available after Wave 2d")
+
+    if report.parlay_payouts:
+        lines.append("  PARLAY PAYOUT BY TEMPLATE")
+        lines.append(f"  {'─'*40}")
+        for r in report.parlay_payouts:
+            lines.append(
+                f"  {r.template:<14} n={r.total:<3}  "
+                f"expected={r.expected_payout_avg:>8.2f}  "
+                f"realized={r.realized_payout_avg:>8.2f}  "
+                f"edge={r.edge_realized:+.2f}%"
+            )
+        lines.append("")
+
+    if report.parlay_probs:
+        lines.append("  PARLAY PROB GAP BY TEMPLATE × LEGS")
+        lines.append(f"  {'─'*40}")
+        for r in report.parlay_probs:
+            lines.append(
+                f"  {r.template:<14} {r.num_legs} legs  "
+                f"model={r.avg_model_prob:.4f}  market={r.avg_market_prob:.4f}  "
+                f"gap={r.prob_gap:+.4f}"
+            )
+        lines.append("")
+
+    if report.parlay_corr_flags:
+        lines.append("  CORRELATION FLAGS")
+        lines.append(f"  {'─'*40}")
+        for f in report.parlay_corr_flags:
+            lines.append(f"  parlay #{f.parlay_id}  rho_adj={f.corr_adjustment:+.2f}  "
+                         f"{f.result}  — {f.note}")
+        lines.append("")
+
+    if not (report.parlay_hit_rates or report.parlay_payouts or
+            report.parlay_probs or report.parlay_corr_flags):
+        lines.append("  PARLAYS: no graded parlays in range")
         lines.append("")
 
     lines.append(f"{'='*60}")
