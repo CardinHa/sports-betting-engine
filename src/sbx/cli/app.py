@@ -78,6 +78,14 @@ def recommend(
         for e in result.errors:
             console.print(f"[yellow]Warning:[/] {e}")
 
+    from sbx.pipelines.parlay_mlb import build_parlays_for_date
+    console.print(f"Building parlays for {d}...")
+    pr = build_parlays_for_date(d)
+    console.print(
+        f"[green]Parlays:[/] {pr.parlays_persisted} persisted "
+        f"({pr.candidates_considered} considered, {pr.filtered_out} filtered)."
+    )
+
 
 @app.command()
 def show(
@@ -174,6 +182,35 @@ def evaluate(
     console.print(f"Evaluating recommendations from {df} to {dt}...")
     report = build_evaluation_report(df, dt, model_version=model_version)
     console.print(format_evaluation_text(report))
+
+
+history_app = typer.Typer(help="Browse historical data.")
+app.add_typer(history_app, name="history")
+
+
+@history_app.command("parlays")
+def history_parlays(last: int = typer.Option(20, "--last", help="Show last N parlays")) -> None:
+    """Show recent parlays (newest first)."""
+    _setup()
+    from sbx.data.db import session_scope
+    from sbx.data.schema import Parlay
+    with session_scope() as s:
+        rows = (
+            s.query(Parlay)
+            .order_by(Parlay.created_at_utc.desc())
+            .limit(last)
+            .all()
+        )
+        if not rows:
+            console.print("No parlays yet.")
+            return
+        for p in rows:
+            console.print(
+                f"#{p.id}  {p.template:<12} legs={p.num_legs}  "
+                f"joint={p.joint_prob:.3f}  payout={p.payout_decimal:.2f}  "
+                f"tier={p.tier}  units={p.suggested_units:.2f}  "
+                f"status={p.status}  result={p.result or '—'}"
+            )
 
 
 def main() -> None:
