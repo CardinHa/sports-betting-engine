@@ -140,8 +140,39 @@ def format_evaluation_text(report) -> str:
                          f"{f.result}  — {f.note}")
         lines.append("")
 
+    if report.parlay_roi_flat.total_staked > 0 or report.parlay_roi_tiered.total_staked > 0:
+        lines.append("  PARLAY ROI")
+        lines.append(f"  {'─'*40}")
+        prf = report.parlay_roi_flat
+        prt = report.parlay_roi_tiered
+        lines.append(
+            f"  Flat (1u):   {prf.roi_pct:+.2f}%  "
+            f"({prf.total_staked:.1f}u staked → {prf.total_returned:.1f}u returned)"
+        )
+        lines.append(
+            f"  Tiered:      {prt.roi_pct:+.2f}%  "
+            f"({prt.total_staked:.1f}u staked → {prt.total_returned:.1f}u returned)"
+        )
+        lines.append("")
+
+    if any(b.count > 0 for b in report.parlay_calibration):
+        lines.append("  PARLAY RELIABILITY CURVE")
+        lines.append(f"  {'─'*40}")
+        for b in report.parlay_calibration:
+            if b.count == 0:
+                continue
+            bar_len = int(b.mean_observed * 20)
+            bar = "█" * bar_len + "░" * (20 - bar_len)
+            lines.append(
+                f"  {b.bin_lower:.2f}-{b.bin_upper:.2f}  {bar}  "
+                f"{b.mean_predicted:.0%} pred / {b.mean_observed:.0%} obs (n={b.count})"
+            )
+        lines.append("")
+
     if not (report.parlay_hit_rates or report.parlay_payouts or
-            report.parlay_probs or report.parlay_corr_flags):
+            report.parlay_probs or report.parlay_corr_flags or
+            report.parlay_roi_flat.total_staked > 0 or
+            any(b.count > 0 for b in report.parlay_calibration)):
         lines.append("  PARLAYS: no graded parlays in range")
         lines.append("")
 
