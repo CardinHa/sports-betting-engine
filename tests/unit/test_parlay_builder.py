@@ -1,0 +1,59 @@
+from sbx.parlay.builder import build_parlays, LegCandidate, ParlayTemplate
+from sbx.parlay.correlation import CorrelationTable
+
+
+def _leg(game_id, market, side, prob, price, tier, conf):
+    return LegCandidate(
+        recommendation_id=game_id * 10 + hash((market, side)) % 7,
+        game_id=game_id, market=market, side=side, line=None,
+        model_prob=prob, price_american=price, tier=tier, confidence=conf,
+    )
+
+
+def test_conservative_template_two_legs_all_high():
+    legs = [
+        _leg(1, "moneyline", "home", 0.65, -150, "High", 72),
+        _leg(2, "moneyline", "home", 0.62, -140, "High", 70),
+        _leg(3, "total", "over", 0.58, -110, "Moderate", 55),
+    ]
+    table = CorrelationTable(pairs={})
+    parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=table)
+    assert len(parlays) == 1  # only the two Highs combine under conservative
+    p = parlays[0]
+    assert p.template == "conservative"
+    assert p.num_legs == 2
+    assert set(l.game_id for l in p.legs) == {1, 2}
+
+
+def test_no_duplicate_game_in_one_parlay():
+    legs = [
+        _leg(1, "moneyline", "home", 0.65, -150, "High", 72),
+        _leg(1, "total", "over", 0.58, -110, "High", 70),
+        _leg(2, "moneyline", "home", 0.62, -140, "High", 71),
+    ]
+    table = CorrelationTable(pairs={})
+    parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=table)
+    for p in parlays:
+        assert len(set(l.game_id for l in p.legs)) == p.num_legs
+
+
+def test_joint_prob_uses_correlation_table():
+    legs = [
+        _leg(1, "moneyline", "home", 0.60, -150, "High", 72),
+        _leg(2, "total", "over", 0.55, -110, "High", 70),
+    ]
+    # Zero correlation: joint = independence
+    zero = CorrelationTable(pairs={})
+    zero_parlay = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=zero)[0]
+    assert abs(zero_parlay.joint_prob - 0.60 * 0.55) < 1e-6
+
+
+def test_payout_is_product_of_decimal_prices():
+    from sbx.edge.odds import american_to_decimal
+    legs = [
+        _leg(1, "moneyline", "home", 0.65, -150, "High", 72),
+        _leg(2, "moneyline", "home", 0.62, -140, "High", 70),
+    ]
+    parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=CorrelationTable(pairs={}))
+    expected = american_to_decimal(-150) * american_to_decimal(-140)
+    assert abs(parlays[0].payout_decimal - expected) < 1e-6
