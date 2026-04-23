@@ -37,3 +37,34 @@ def test_unsettled_leg_returns_none():
 def test_empty_raises():
     with pytest.raises(ValueError):
         rollup_parlay_result([])
+
+
+from sbx.evaluation.parlay_grader import realized_units, realized_payout
+
+
+def test_realized_units_hit():
+    # 2.0 u stake, payout 3.9 → profit = 2.0 * (3.9 - 1) = 5.8
+    assert realized_units(result="hit", suggested_units=2.0, payout_decimal=3.9) == pytest.approx(5.8)
+
+
+def test_realized_units_miss():
+    assert realized_units(result="miss", suggested_units=2.0, payout_decimal=3.9) == -2.0
+
+
+def test_realized_units_push_and_void_are_zero():
+    assert realized_units(result="push", suggested_units=2.0, payout_decimal=3.9) == 0.0
+    assert realized_units(result="void", suggested_units=2.0, payout_decimal=3.9) == 0.0
+
+
+def test_realized_payout_hit():
+    # 15.0 stake, payout 3.9 → 58.50
+    assert realized_payout(result="hit", suggested_stake=15.0, payout_decimal=3.9) == pytest.approx(58.5)
+
+
+def test_realized_payout_miss_is_zero():
+    assert realized_payout(result="miss", suggested_stake=15.0, payout_decimal=3.9) == 0.0
+
+
+def test_realized_payout_push_and_void_return_stake():
+    assert realized_payout(result="push", suggested_stake=15.0, payout_decimal=3.9) == 15.0
+    assert realized_payout(result="void", suggested_stake=15.0, payout_decimal=3.9) == 15.0
