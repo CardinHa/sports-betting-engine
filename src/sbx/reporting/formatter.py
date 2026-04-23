@@ -114,3 +114,29 @@ def format_evaluation_text(report) -> str:
 
     lines.append(f"{'='*60}")
     return "\n".join(lines)
+
+
+def format_parlay_board(parlays: list, *, rec_lookup: dict[int, object]) -> str:
+    """Render a plain-text parlay board. One group per template."""
+    if not parlays:
+        return "PARLAY BOARD\n────────────────────────────────────────\n  (no parlays)\n"
+    lines = ["PARLAY BOARD", "─" * 40]
+    by_template: dict[str, list] = {}
+    for p in parlays:
+        by_template.setdefault(p.template, []).append(p)
+    for tpl, group in by_template.items():
+        lines.append(f"[{tpl}]")
+        for p in sorted(group, key=lambda x: -x.confidence):
+            legs_desc = []
+            for leg in sorted(p.legs, key=lambda l: l.leg_order):
+                rec = rec_lookup.get(leg.recommendation_id)
+                if rec is None:
+                    legs_desc.append(f"rec#{leg.recommendation_id}")
+                else:
+                    legs_desc.append(f"{rec.market} {rec.side}")
+            lines.append(
+                f"  #{p.id}  {p.suggested_units:.2f} u   "
+                f"joint={p.joint_prob:.3f}  payout={p.payout_decimal:.2f}  "
+                f"tier={p.tier}  {' + '.join(legs_desc)}"
+            )
+    return "\n".join(lines) + "\n"
