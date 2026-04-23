@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sbx.data.db import session_scope
 from sbx.data.schema import (
@@ -9,6 +9,7 @@ from sbx.data.schema import (
     EvaluationRun,
     Game,
     Parlay,
+    ParlayLeg,
     Recommendation,
 )
 from sbx.evaluation.grader import GradeResult, grade_recommendations
@@ -55,10 +56,12 @@ def build_evaluation_report(
     date_to: date,
     model_version: str | None = None,
 ) -> EvaluationReport:
+    from sbx.evaluation.parlay_grader import grade_parlays
     gr = grade_recommendations(date_from, date_to)
+    grade_parlays(date_from, date_to)
 
     start_dt = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end_dt = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    end_dt = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc) + timedelta(days=1)
 
     with session_scope() as s:
         stmt = s.query(Recommendation).join(Game, Recommendation.game_id == Game.id).filter(
@@ -91,11 +94,19 @@ def build_evaluation_report(
         rt = roi_tiered(rec_dicts)
         cal = reliability_curve(rec_dicts, n_bins=10)
 
-        parlay_orm = s.query(Parlay).filter(
-            Parlay.created_at_utc >= start_dt,
-            Parlay.created_at_utc < end_dt,
-            Parlay.result.isnot(None),
-        ).all()
+        parlay_orm = (
+            s.query(Parlay)
+            .join(ParlayLeg, ParlayLeg.parlay_id == Parlay.id)
+            .join(Recommendation, Recommendation.id == ParlayLeg.recommendation_id)
+            .join(Game, Game.id == Recommendation.game_id)
+            .filter(
+                Game.start_time_utc >= start_dt,
+                Game.start_time_utc < end_dt,
+                Parlay.result.isnot(None),
+            )
+            .distinct()
+            .all()
+        )
         parlay_dicts = [
             {
                 "id": p.id,
