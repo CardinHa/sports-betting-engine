@@ -164,6 +164,30 @@ def build_evaluation_report(
             metrics_json={
                 "hit_rates_market": [{"group": r.group, "total": r.total, "hits": r.hits, "rate": r.rate} for r in hr_market],
                 "hit_rates_tier": [{"group": r.group, "total": r.total, "hits": r.hits, "rate": r.rate} for r in hr_tier],
+                "parlay_roi_flat": {
+                    "total_staked": p_rf.total_staked,
+                    "total_returned": p_rf.total_returned,
+                    "roi_pct": p_rf.roi_pct,
+                },
+                "parlay_roi_tiered": {
+                    "total_staked": p_rt.total_staked,
+                    "total_returned": p_rt.total_returned,
+                    "roi_pct": p_rt.roi_pct,
+                },
+                "parlay_calibration": [
+                    {
+                        "bin_lower": b.bin_lower,
+                        "bin_upper": b.bin_upper,
+                        "mean_predicted": b.mean_predicted,
+                        "mean_observed": b.mean_observed,
+                        "count": b.count,
+                    }
+                    for b in p_cal
+                ],
+                "parlay_hit_rates": [
+                    {"num_legs": r.num_legs, "total": r.total, "hits": r.hits, "rate": r.rate}
+                    for r in p_hr
+                ],
             },
             created_at_utc=now,
         )
