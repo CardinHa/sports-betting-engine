@@ -92,6 +92,42 @@ def parlay_prob_analysis(parlays: list[dict]) -> list[ParlayProbRow]:
     return rows
 
 
+from sbx.evaluation.metrics import CalibrationBin
+
+
+def parlay_reliability_curve(parlays: list[dict], n_bins: int = 10) -> list[CalibrationBin]:
+    """Bin settled parlays by joint_prob and report hit frequency per bin.
+
+    Mirrors reliability_curve for straight bets but uses joint_prob (the
+    correlation-adjusted parlay probability). Only settled parlays count;
+    hit = 1, everything else (miss/push/void) = 0.
+    """
+    settled = [p for p in parlays if p.get("status") == "settled" and p.get("result") is not None]
+    bins: list[CalibrationBin] = []
+    width = 1.0 / n_bins
+    for i in range(n_bins):
+        lo = i * width
+        hi = (i + 1) * width
+        in_bin = [
+            p for p in settled
+            if lo <= p["joint_prob"] < hi
+            or (i == n_bins - 1 and p["joint_prob"] == hi)
+        ]
+        if not in_bin:
+            bins.append(CalibrationBin(bin_lower=lo, bin_upper=hi,
+                                        mean_predicted=0.0, mean_observed=0.0, count=0))
+            continue
+        mean_pred = sum(p["joint_prob"] for p in in_bin) / len(in_bin)
+        mean_obs = sum(1.0 if p["result"] == "hit" else 0.0 for p in in_bin) / len(in_bin)
+        bins.append(CalibrationBin(
+            bin_lower=lo, bin_upper=hi,
+            mean_predicted=round(mean_pred, 4),
+            mean_observed=round(mean_obs, 4),
+            count=len(in_bin),
+        ))
+    return bins
+
+
 def parlay_correlation_flags(parlays: list[dict], threshold: float = 0.15) -> list[CorrFlag]:
     if not parlays:
         return []
