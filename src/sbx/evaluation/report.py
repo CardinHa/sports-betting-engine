@@ -32,6 +32,9 @@ from sbx.evaluation.parlay_metrics import (
     parlay_hit_rate_by_legs,
     parlay_payout_analysis,
     parlay_prob_analysis,
+    parlay_reliability_curve,
+    parlay_roi_flat,
+    parlay_roi_tiered,
 )
 
 
@@ -49,6 +52,13 @@ class EvaluationReport:
     parlay_payouts: list[ParlayPayoutRow] = field(default_factory=list)
     parlay_probs: list[ParlayProbRow] = field(default_factory=list)
     parlay_corr_flags: list[CorrFlag] = field(default_factory=list)
+    parlay_calibration: list[CalibrationBin] = field(default_factory=list)
+    parlay_roi_flat: RoiResult = field(
+        default_factory=lambda: RoiResult(total_staked=0.0, total_returned=0.0, roi_pct=0.0)
+    )
+    parlay_roi_tiered: RoiResult = field(
+        default_factory=lambda: RoiResult(total_staked=0.0, total_returned=0.0, roi_pct=0.0)
+    )
 
 
 def build_evaluation_report(
@@ -118,7 +128,9 @@ def build_evaluation_report(
                 "market_joint_prob": p.market_joint_prob,
                 "corr_adjustment": p.corr_adjustment,
                 "payout_decimal": p.payout_decimal,
+                "suggested_units": p.suggested_units,
                 "suggested_stake": p.suggested_stake,
+                "realized_units": p.realized_units or 0.0,
                 "realized_payout": p.realized_payout or 0.0,
             }
             for p in parlay_orm
@@ -128,6 +140,9 @@ def build_evaluation_report(
         p_pay = parlay_payout_analysis(parlay_dicts)
         p_prob = parlay_prob_analysis(parlay_dicts)
         p_corr = parlay_correlation_flags(parlay_dicts)
+        p_cal = parlay_reliability_curve(parlay_dicts, n_bins=10)
+        p_rf = parlay_roi_flat(parlay_dicts)
+        p_rt = parlay_roi_tiered(parlay_dicts)
 
         now = datetime.now(tz=timezone.utc)
         total_recs = len(rec_dicts)
@@ -178,4 +193,7 @@ def build_evaluation_report(
         parlay_payouts=p_pay,
         parlay_probs=p_prob,
         parlay_corr_flags=p_corr,
+        parlay_calibration=p_cal,
+        parlay_roi_flat=p_rf,
+        parlay_roi_tiered=p_rt,
     )
