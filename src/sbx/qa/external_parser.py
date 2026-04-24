@@ -67,3 +67,20 @@ def parse_structured(flags: dict[str, Any]) -> PickSpec:
         stake_units=stake_units,
         line=line_val,
     )
+
+
+def parse_freeform(text: str, llm) -> ParseResult:
+    """Parse a free-form pick string using an LLMClient.
+
+    Raises ParseUnavailable if llm is None or raises LLMUnavailable.
+    """
+    if llm is None:
+        raise ParseUnavailable("no LLM client available")
+    try:
+        spec = llm.parse_pick(text)
+    except Exception as e:
+        from sbx.qa.llm import LLMUnavailable
+        if isinstance(e, LLMUnavailable):
+            raise ParseUnavailable(str(e)) from e
+        raise
+    return ParseResult(spec=spec, confidence=0.9, ambiguities=[])
