@@ -67,3 +67,22 @@ def test_feature_value_from_nested_dict_allowed():
     prose = "ERA diff of 0.82 drives the edge."
     result = sanitize(prose, FACTS)
     assert result.flagged == []
+
+
+def test_bare_decimal_inside_allowed_percentage_not_flagged():
+    # Regression: the sub-token `7.7` inside allowlisted `+7.7%` must not
+    # be independently flagged by the bare-decimals pattern.
+    prose = "Edge is +7.7% today."
+    result = sanitize(prose, FACTS)
+    assert result.flagged == []
+    assert result.discarded is False
+
+
+def test_fake_percentage_not_double_flagged():
+    # Regression: `+9.9%` must be flagged exactly once, not twice
+    # (once as a percentage, once as a bare decimal `9.9` inside it).
+    prose = "Edge is +9.9% now."
+    result = sanitize(prose, FACTS)
+    assert result.flagged == ["+9.9%"]
+    assert result.prose.count("⟨?⟩") == 1
+    assert result.discarded is True

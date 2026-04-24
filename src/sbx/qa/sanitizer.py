@@ -45,9 +45,9 @@ def _in_excluded_region(text: str, start: int, end: int) -> bool:
     return False
 
 
-def _in_allowed_region(start: int, end: int, allowed_spans: list[tuple[int, int]]) -> bool:
-    for a_start, a_end in allowed_spans:
-        if a_start <= start and end <= a_end:
+def _overlaps(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    for s, e in spans:
+        if start < e and s < end:
             return True
     return False
 
@@ -56,23 +56,17 @@ def sanitize(prose: str, numeric_facts: dict) -> SanitizeResult:
     allow = _flatten(numeric_facts)
     flagged: list[str] = []
     replacements: list[tuple[int, int, str]] = []
-
-    # First pass: collect spans of tokens that are in the allowlist so that
-    # sub-token matches by other patterns don't produce false positives.
-    allowed_spans: list[tuple[int, int]] = []
-    for pat in _PATTERNS:
-        for m in pat.finditer(prose):
-            if m.group(0) in allow:
-                allowed_spans.append((m.start(), m.end()))
+    consumed: list[tuple[int, int]] = []
 
     for pat in _PATTERNS:
         for m in pat.finditer(prose):
+            if _overlaps(m.start(), m.end(), consumed):
+                continue
+            consumed.append((m.start(), m.end()))
             token = m.group(0)
             if token in allow:
                 continue
             if _in_excluded_region(prose, m.start(), m.end()):
-                continue
-            if _in_allowed_region(m.start(), m.end(), allowed_spans):
                 continue
             flagged.append(token)
             replacements.append((m.start(), m.end(), "⟨?⟩"))
