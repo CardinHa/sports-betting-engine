@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     use_mocks: bool = True
     odds_api_key: str = ""
     anthropic_api_key: str = ""
+    ollama_model: str = "llama3.1:8b"
+    ollama_url: str = "http://localhost:11434"
+    ollama_timeout_s: float = 30.0
     http_timeout: float = 15.0
 
     bankroll: float = 1000.0
