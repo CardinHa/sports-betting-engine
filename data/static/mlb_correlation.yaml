@@ -1,0 +1,25 @@
+# Pairwise correlation for parlay leg independence adjustment.
+# Key is "market_side" pair (order-independent, lexicographic).
+# Values are in [-1, 1]; only listed pairs are nonzero. Missing pair = 0.
+# Intra-game pairs are all captured here; inter-game pairs default to 0.
+pairs:
+  # Same game moneyline/total common correlations
+  - a: moneyline_home
+    b: total_over
+    rho: 0.10
+  - a: moneyline_home
+    b: total_under
+    rho: -0.10
+  - a: moneyline_away
+    b: total_over
+    rho: 0.10
+  - a: moneyline_away
+    b: total_under
+    rho: -0.10
+  # Same-sided ML and total: home ML + over correlates mildly
+  - a: moneyline_home
+    b: moneyline_away
+    rho: -1.00
+  - a: total_over
+    b: total_under
+    rho: -1.00
