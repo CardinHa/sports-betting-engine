@@ -11,6 +11,7 @@ from sbx.parlay.correlation import CorrelationTable
 class FilterConfig:
     min_joint_ev: float
     max_pairwise_corr: float
+    min_joint_prob: float = 0.0
 
 
 def _max_pairwise_corr(candidate: ParlayCandidate, table: CorrelationTable) -> float:
@@ -33,6 +34,8 @@ def apply_filters(
     kept: list[ParlayCandidate] = []
     for c in candidates:
         if c.ev < cfg.min_joint_ev:
+            continue
+        if c.joint_prob < cfg.min_joint_prob:
             continue
         if _max_pairwise_corr(c, table) > cfg.max_pairwise_corr:
             continue

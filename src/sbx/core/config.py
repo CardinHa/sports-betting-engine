@@ -36,8 +36,9 @@ class Settings(BaseSettings):
     tier_units_low: float = 0.5
 
     parlay_unit_factor: float = 0.5
-    parlay_min_joint_ev: float = 0.0
+    parlay_min_joint_ev: float = 0.10
     parlay_max_pairwise_corr: float = 0.35
+    parlay_min_joint_prob: float = 0.10
 
     tier_very_high: float = 80
     tier_high: float = 65

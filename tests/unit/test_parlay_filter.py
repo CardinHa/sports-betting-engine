@@ -41,3 +41,25 @@ def test_filter_keeps_when_corr_below_threshold():
     p = _legc(ev=0.10, legs=legs)
     kept = apply_filters([p], cfg=FilterConfig(min_joint_ev=0.0, max_pairwise_corr=0.35), table=corr)
     assert kept == [p]
+
+
+def test_filter_rejects_long_shot_below_min_joint_prob():
+    """Even with positive EV, a parlay with joint prob below the floor is too
+    long a shot — calibration error dominates at the tails. Reject."""
+    legs = [_leg(1, "moneyline", "home"), _leg(2, "moneyline", "home"), _leg(3, "moneyline", "home")]
+    long_shot = _legc(ev=0.50, joint=0.05, legs=legs)
+    healthy = _legc(ev=0.10, joint=0.30, legs=legs)
+    cfg = FilterConfig(min_joint_ev=0.0, max_pairwise_corr=0.35, min_joint_prob=0.10)
+    kept = apply_filters([long_shot, healthy], cfg=cfg, table=CorrelationTable(pairs={}))
+    assert long_shot not in kept
+    assert healthy in kept
+
+
+def test_filter_min_joint_prob_defaults_to_zero():
+    """For backward compatibility, omitting min_joint_prob in FilterConfig
+    must not retroactively reject any parlays."""
+    legs = [_leg(1, "moneyline", "home"), _leg(2, "moneyline", "home")]
+    long_shot = _legc(ev=0.05, joint=0.02, legs=legs)
+    cfg = FilterConfig(min_joint_ev=0.0, max_pairwise_corr=0.35)
+    kept = apply_filters([long_shot], cfg=cfg, table=CorrelationTable(pairs={}))
+    assert kept == [long_shot]
