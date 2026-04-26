@@ -42,5 +42,18 @@ def test_register_default_providers_returns_real_when_use_mocks_false(monkeypatc
         assert isinstance(wp, OpenMeteoProvider)
         assert hasattr(rp, "fetch_results")
         assert op.api_key == "test-key"
+
+        # Multi-sport data collection — schedule + odds for in-season sports.
+        from sbx.providers.odds_api import (
+            OddsApiScheduleProvider,
+            TennisOddsApiProvider,
+        )
+        for sport in ("NBA", "UFC"):
+            assert isinstance(provider_registry.get("schedule", sport), OddsApiScheduleProvider)
+            assert isinstance(provider_registry.get("odds", sport), OddsApiProvider)
+        tennis_sched = provider_registry.get("schedule", "Tennis")
+        tennis_odds = provider_registry.get("odds", "Tennis")
+        assert isinstance(tennis_sched, TennisOddsApiProvider)
+        assert tennis_sched is tennis_odds  # Same provider serves both roles.
     finally:
         get_settings.cache_clear()

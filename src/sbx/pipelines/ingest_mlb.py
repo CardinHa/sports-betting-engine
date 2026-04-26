@@ -18,15 +18,16 @@ class IngestResult:
     errors: list[str] = field(default_factory=list)
 
 
-def ingest_mlb_day(on_date: date) -> IngestResult:
+def ingest_sport_day(sport: str, on_date: date) -> IngestResult:
+    """Ingest schedule + odds for any registered sport on the given date."""
     migrate()
     result = IngestResult()
-    sched_prov = provider_registry.get("schedule", "MLB")
+    sched_prov = provider_registry.get("schedule", sport)
     assert isinstance(sched_prov, ScheduleProvider)
     games = sched_prov.fetch_schedule(on_date)
-    log.info("ingest_schedule", date=on_date.isoformat(), count=len(games))
+    log.info("ingest_schedule", sport=sport, date=on_date.isoformat(), count=len(games))
 
-    odds_prov = provider_registry.get("odds", "MLB")
+    odds_prov = provider_registry.get("odds", sport)
     assert isinstance(odds_prov, OddsProvider)
     odds_map = odds_prov.fetch_odds(games)
 
@@ -35,7 +36,7 @@ def ingest_mlb_day(on_date: date) -> IngestResult:
         for g in games:
             for code in (g.home_team, g.away_team):
                 if code not in team_codes:
-                    upsert_team(s, code=code, league="MLB", name=code)
+                    upsert_team(s, code=code, league=sport, name=code)
                     team_codes.add(code)
             db_game = upsert_game(
                 s,
@@ -62,5 +63,10 @@ def ingest_mlb_day(on_date: date) -> IngestResult:
                     captured_at_utc=quote.captured_at_utc,
                 )
                 result.odds_stored += 1
-    log.info("ingest_complete", games=result.games_stored, odds=result.odds_stored)
+    log.info("ingest_complete", sport=sport, games=result.games_stored, odds=result.odds_stored)
     return result
+
+
+def ingest_mlb_day(on_date: date) -> IngestResult:
+    """Backward-compatible wrapper for MLB callers."""
+    return ingest_sport_day("MLB", on_date)

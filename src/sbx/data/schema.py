@@ -21,10 +21,10 @@ class Base(DeclarativeBase):
 
 class Team(Base):
     __tablename__ = "teams"
-    code: Mapped[str] = mapped_column(String(8), primary_key=True)
-    league: Mapped[str] = mapped_column(String(8), index=True)
-    name: Mapped[str] = mapped_column(String(64))
-    venue: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    code: Mapped[str] = mapped_column(String(64), primary_key=True)
+    league: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    venue: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
 
 
 class Player(Base):
@@ -41,14 +41,14 @@ class Player(Base):
 class Game(Base):
     __tablename__ = "games"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    sport: Mapped[str] = mapped_column(String(8), index=True)
-    ext_id: Mapped[Optional[str]] = mapped_column(String(32), unique=True, nullable=True)
-    home_team: Mapped[str] = mapped_column(String(8), ForeignKey("teams.code"))
-    away_team: Mapped[str] = mapped_column(String(8), ForeignKey("teams.code"))
+    sport: Mapped[str] = mapped_column(String(16), index=True)
+    ext_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    home_team: Mapped[str] = mapped_column(String(64), ForeignKey("teams.code"))
+    away_team: Mapped[str] = mapped_column(String(64), ForeignKey("teams.code"))
     start_time_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     status: Mapped[str] = mapped_column(String(16), default="scheduled")
-    venue: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    source: Mapped[str] = mapped_column(String(16))
+    venue: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    source: Mapped[str] = mapped_column(String(32))
     raw: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     odds: Mapped[list["Odds"]] = relationship(back_populates="game", cascade="all, delete-orphan")
 

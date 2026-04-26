@@ -18,14 +18,25 @@ $LogFile = Join-Path $LogDir "daily_${Today}_afternoon.log"
 Add-Content -Path $LogFile -Value "===== afternoon run ${Today} ====="
 Add-Content -Path $LogFile -Value "python: $Python"
 
-$rc = Invoke-SbxLogged -Python $Python -Args @("ingest", "-d", $Today) -LogFile $LogFile
+# Ingest MLB first so a failure here aborts before recommend.
+$rc = Invoke-SbxLogged -Python $Python -Args @("ingest", "-d", $Today, "-s", "MLB") -LogFile $LogFile
 if ($rc -ne 0) {
-    Add-Content -Path $LogFile -Value "ingest failed (exit $rc), skipping recommend"
+    Add-Content -Path $LogFile -Value "MLB ingest failed (exit $rc), skipping recommend"
     Add-Content -Path $LogFile -Value "===== afternoon run aborted ====="
     exit $rc
 }
 
+# Recommend uses MLB data — run before the slower multi-sport ingest.
 $rc2 = Invoke-SbxLogged -Python $Python -Args @("recommend", "-d", $Today) -LogFile $LogFile
 
-Add-Content -Path $LogFile -Value "===== afternoon run done (ingest=$rc, recommend=$rc2) ====="
+# Data-collection-only sports (no models yet). Failures are non-fatal — we want the
+# main MLB pipeline to remain green even if NBA/UFC/Tennis providers hiccup.
+foreach ($sport in @("NBA", "UFC", "Tennis")) {
+    $sc = Invoke-SbxLogged -Python $Python -Args @("ingest", "-d", $Today, "-s", $sport) -LogFile $LogFile
+    if ($sc -ne 0) {
+        Add-Content -Path $LogFile -Value "$sport ingest failed (exit $sc) — continuing"
+    }
+}
+
+Add-Content -Path $LogFile -Value "===== afternoon run done (mlb_ingest=$rc, recommend=$rc2) ====="
 exit $rc2

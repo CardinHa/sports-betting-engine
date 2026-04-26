@@ -1,68 +1,258 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Iterable
 
 from sbx.core.logging import get_logger
 from sbx.providers._http import get_json
 from sbx.schemas import GameDTO, OddsQuoteDTO
 
 log = get_logger(__name__)
-_URL = "https://api.the-odds-api.com/v4/sports/baseball_mlb/odds"
+_BASE = "https://api.the-odds-api.com/v4/sports"
+
+
+# Per-sport configuration: OddsAPI sport-key, our sport label, markets to request,
+# and how OddsAPI's "spreads" market label should be stored locally.
+SPORT_CONFIGS: dict[str, dict] = {
+    "MLB":    {"key": "baseball_mlb",            "markets": "h2h,spreads,totals", "spread_name": "runline"},
+    "NBA":    {"key": "basketball_nba",          "markets": "h2h,spreads,totals", "spread_name": "spread"},
+    "UFC":    {"key": "mma_mixed_martial_arts",  "markets": "h2h",                "spread_name": "spread"},
+    # Tennis is per-tournament; handled by TennisOddsApiProvider below.
+}
+
+
+def _ext_id_for(sport: str, event_id: str) -> str:
+    return f"{sport}-{event_id}"
+
+
+def _normalize_team(name: str) -> str:
+    return (name or "").strip()
+
+
+def _parse_event_to_game(sport: str, event: dict) -> GameDTO | None:
+    try:
+        ext = _ext_id_for(sport, event["id"])
+        home = _normalize_team(event["home_team"])
+        away = _normalize_team(event["away_team"])
+        if not home or not away:
+            return None
+        start = datetime.fromisoformat(event["commence_time"].replace("Z", "+00:00"))
+        return GameDTO(
+            sport=sport,                 # type: ignore[arg-type]
+            ext_id=ext,
+            home_team=home,
+            away_team=away,
+            start_time_utc=start,
+            status="scheduled",
+            venue=None,
+            source="odds_api",
+            raw=None,
+        )
+    except (KeyError, ValueError) as e:
+        log.warning("odds_api_event_parse_skip", error=str(e))
+        return None
+
+
+def _parse_event_to_quotes(
+    sport: str, event: dict, *, spread_name: str, captured_at: datetime
+) -> list[OddsQuoteDTO]:
+    home = _normalize_team(event.get("home_team", ""))
+    away = _normalize_team(event.get("away_team", ""))
+    quotes: list[OddsQuoteDTO] = []
+    for bk in event.get("bookmakers", []):
+        book = bk.get("key", "unknown")
+        for mk in bk.get("markets", []):
+            mkey = mk.get("key")
+            for oc in mk.get("outcomes", []):
+                try:
+                    price = int(oc.get("price", 0))
+                except (TypeError, ValueError):
+                    continue
+                name = (oc.get("name") or "").strip()
+                if mkey == "h2h":
+                    side = "home" if name and home and name.upper().startswith(home[:3].upper()) else "away"
+                    quotes.append(OddsQuoteDTO(
+                        market="moneyline", side=side, price_american=price,
+                        book=book, captured_at_utc=captured_at,
+                    ))
+                elif mkey == "spreads":
+                    side = "home" if name and home and name.upper().startswith(home[:3].upper()) else "away"
+                    quotes.append(OddsQuoteDTO(
+                        market=spread_name,  # type: ignore[arg-type]
+                        side=side, line=oc.get("point"),
+                        price_american=price, book=book, captured_at_utc=captured_at,
+                    ))
+                elif mkey == "totals":
+                    side = "over" if name.lower() == "over" else "under"
+                    quotes.append(OddsQuoteDTO(
+                        market="total", side=side, line=oc.get("point"),
+                        price_american=price, book=book, captured_at_utc=captured_at,
+                    ))
+    return quotes
+
+
+def _fetch_events(sport_key: str, api_key: str, markets: str) -> list[dict]:
+    if not api_key:
+        return []
+    url = f"{_BASE}/{sport_key}/odds"
+    params = {
+        "apiKey": api_key,
+        "regions": "us",
+        "markets": markets,
+        "oddsFormat": "american",
+    }
+    try:
+        return get_json(url, params=params, ttl=300) or []
+    except Exception as e:
+        log.warning("odds_api_fetch_failed", sport_key=sport_key, error=str(e))
+        return []
 
 
 class OddsApiProvider:
-    def __init__(self, api_key: str) -> None:
+    """Fetches odds from OddsAPI for one configured sport."""
+
+    def __init__(self, api_key: str, sport: str = "MLB") -> None:
+        if sport not in SPORT_CONFIGS:
+            raise ValueError(f"OddsApiProvider: unsupported sport {sport!r}")
         self.api_key = api_key
+        self.sport = sport
+        cfg = SPORT_CONFIGS[sport]
+        self.sport_key: str = cfg["key"]
+        self.markets: str = cfg["markets"]
+        self.spread_name: str = cfg["spread_name"]
 
     def fetch_odds(self, games: list[GameDTO]) -> dict[str, list[OddsQuoteDTO]]:
-        if not self.api_key:
+        if not self.api_key or not games:
             return {}
-        params = {
-            "apiKey": self.api_key,
-            "regions": "us",
-            "markets": "h2h,spreads,totals",
-            "oddsFormat": "american",
-        }
-        try:
-            data = get_json(_URL, params=params, ttl=300)
-        except Exception as e:
-            log.warning("odds_api_fetch_failed", error=str(e))
-            return {}
-        now = datetime.now(tz=timezone.utc)
+        events = _fetch_events(self.sport_key, self.api_key, self.markets)
+        captured = datetime.now(tz=timezone.utc)
+        # Index our games by (home, away) prefix so we can match OddsAPI events.
         by_match: dict[tuple[str, str], str] = {}
         for g in games:
             if g.ext_id:
                 by_match[(g.home_team.upper(), g.away_team.upper())] = g.ext_id
         out: dict[str, list[OddsQuoteDTO]] = {}
-        for event in data or []:
+        for event in events:
             try:
-                home = event["home_team"]
-                away = event["away_team"]
-                matched = None
+                home = _normalize_team(event["home_team"])
+                away = _normalize_team(event["away_team"])
+            except KeyError:
+                continue
+            matched = None
+            ev_ext = _ext_id_for(self.sport, event.get("id", ""))
+            # Prefer exact ext_id match (works when schedule was also derived from OddsAPI).
+            for ext in by_match.values():
+                if ext == ev_ext:
+                    matched = ext
+                    break
+            if not matched:
+                # Fall back to prefix match on team names (used when schedule came from a different provider, e.g. MLB StatsAPI).
                 for (hcode, acode), ext in by_match.items():
                     if home.upper().startswith(hcode[:3]) and away.upper().startswith(acode[:3]):
                         matched = ext
                         break
-                if not matched:
-                    continue
-                quotes: list[OddsQuoteDTO] = []
-                for bk in event.get("bookmakers", []):
-                    book = bk.get("key", "unknown")
-                    for mk in bk.get("markets", []):
-                        mkey = mk.get("key")
-                        for oc in mk.get("outcomes", []):
-                            price = int(oc.get("price", 0))
-                            if mkey == "h2h":
-                                side = "home" if oc["name"].upper().startswith(home[:3].upper()) else "away"
-                                quotes.append(OddsQuoteDTO(market="moneyline", side=side, price_american=price, book=book, captured_at_utc=now))
-                            elif mkey == "spreads":
-                                side = "home" if oc["name"].upper().startswith(home[:3].upper()) else "away"
-                                quotes.append(OddsQuoteDTO(market="runline", side=side, line=oc.get("point"), price_american=price, book=book, captured_at_utc=now))
-                            elif mkey == "totals":
-                                side = "over" if oc["name"].lower() == "over" else "under"
-                                quotes.append(OddsQuoteDTO(market="total", side=side, line=oc.get("point"), price_american=price, book=book, captured_at_utc=now))
-                if quotes:
-                    out[matched] = quotes
-            except (KeyError, ValueError) as e:
-                log.warning("odds_api_skip", error=str(e))
+            if not matched:
+                continue
+            quotes = _parse_event_to_quotes(
+                self.sport, event, spread_name=self.spread_name, captured_at=captured,
+            )
+            if quotes:
+                out[matched] = quotes
+        return out
+
+
+class OddsApiScheduleProvider:
+    """Derives a schedule from OddsAPI's events listing for a single sport.
+
+    Used for sports without a richer free schedule API (e.g. NBA, UFC).
+    The sport key passed to OddsAPI is parameterized via SPORT_CONFIGS.
+    """
+
+    def __init__(self, api_key: str, sport: str) -> None:
+        if sport not in SPORT_CONFIGS:
+            raise ValueError(f"OddsApiScheduleProvider: unsupported sport {sport!r}")
+        self.api_key = api_key
+        self.sport = sport
+        cfg = SPORT_CONFIGS[sport]
+        self.sport_key: str = cfg["key"]
+        self.markets: str = cfg["markets"]
+
+    def fetch_schedule(self, on_date) -> list[GameDTO]:
+        if not self.api_key:
+            return []
+        events = _fetch_events(self.sport_key, self.api_key, self.markets)
+        out: list[GameDTO] = []
+        for event in events:
+            game = _parse_event_to_game(self.sport, event)
+            if not game:
+                continue
+            if game.start_time_utc.date() != on_date:
+                continue
+            out.append(game)
+        return out
+
+
+class TennisOddsApiProvider:
+    """Aggregates Tennis odds across all currently active OddsAPI tournaments.
+
+    Tennis on OddsAPI is per-tournament (sport_key like 'tennis_atp_madrid_open').
+    On each call we discover active tennis sport keys from /v4/sports?all=false,
+    then iterate.
+    """
+
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
+        self.sport = "Tennis"
+
+    def _active_tennis_keys(self) -> list[str]:
+        if not self.api_key:
+            return []
+        try:
+            data = get_json(f"{_BASE}/", params={"apiKey": self.api_key, "all": "false"}, ttl=3600) or []
+        except Exception as e:
+            log.warning("odds_api_sports_list_failed", error=str(e))
+            return []
+        keys: list[str] = []
+        for s in data:
+            if s.get("group", "").lower() == "tennis" and s.get("active"):
+                key = s.get("key")
+                if isinstance(key, str):
+                    keys.append(key)
+        return keys
+
+    def _fetch_all_events(self) -> list[tuple[str, dict]]:
+        events: list[tuple[str, dict]] = []
+        for key in self._active_tennis_keys():
+            for ev in _fetch_events(key, self.api_key, "h2h"):
+                events.append((key, ev))
+        return events
+
+    def fetch_schedule(self, on_date) -> list[GameDTO]:
+        events = self._fetch_all_events()
+        out: list[GameDTO] = []
+        for _, ev in events:
+            game = _parse_event_to_game("Tennis", ev)
+            if not game:
+                continue
+            if game.start_time_utc.date() != on_date:
+                continue
+            out.append(game)
+        return out
+
+    def fetch_odds(self, games: list[GameDTO]) -> dict[str, list[OddsQuoteDTO]]:
+        if not self.api_key or not games:
+            return {}
+        events = self._fetch_all_events()
+        captured = datetime.now(tz=timezone.utc)
+        wanted: set[str] = {g.ext_id for g in games if g.ext_id}
+        out: dict[str, list[OddsQuoteDTO]] = {}
+        for _, ev in events:
+            ev_ext = _ext_id_for("Tennis", ev.get("id", ""))
+            if ev_ext not in wanted:
+                continue
+            quotes = _parse_event_to_quotes(
+                "Tennis", ev, spread_name="spread", captured_at=captured,
+            )
+            if quotes:
+                out[ev_ext] = quotes
         return out

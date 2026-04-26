@@ -10,7 +10,7 @@ from sbx.core.config import get_settings
 from sbx.core.logging import configure_logging
 from sbx.data.db import migrate, session_scope
 from sbx.data.schema import Recommendation, Game
-from sbx.pipelines.ingest_mlb import ingest_mlb_day
+from sbx.pipelines.ingest_mlb import ingest_mlb_day, ingest_sport_day
 from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
 from sbx.evaluation.grader import grade_recommendations
@@ -49,16 +49,34 @@ def doctor() -> None:
 @app.command()
 def ingest(
     date_str: Optional[str] = typer.Option(None, "--date", "-d", help="YYYY-MM-DD (default: today UTC)"),
+    sport: str = typer.Option(
+        "MLB", "--sport", "-s",
+        help="Sport to ingest: MLB, NBA, UFC, Tennis, or 'all' (in-season).",
+    ),
 ) -> None:
-    """Fetch MLB schedule + odds and store to database."""
+    """Fetch schedule + odds for a sport and store to database."""
     _setup()
     d = _parse_date(date_str)
-    console.print(f"Ingesting MLB games for {d.isoformat()}...")
-    result = ingest_mlb_day(d)
-    console.print(f"[green]Done.[/] {result.games_stored} games, {result.odds_stored} odds stored.")
-    if result.errors:
-        for e in result.errors:
-            console.print(f"[yellow]Warning:[/] {e}")
+    sports = ["MLB", "NBA", "UFC", "Tennis"] if sport.lower() == "all" else [sport]
+    total_games = 0
+    total_odds = 0
+    for sp in sports:
+        console.print(f"Ingesting {sp} games for {d.isoformat()}...")
+        try:
+            result = ingest_sport_day(sp, d)
+        except Exception as e:
+            console.print(f"[yellow]{sp} ingest failed:[/] {e}")
+            continue
+        console.print(
+            f"[green]{sp} done.[/] {result.games_stored} games, {result.odds_stored} odds stored."
+        )
+        total_games += result.games_stored
+        total_odds += result.odds_stored
+        if result.errors:
+            for e in result.errors:
+                console.print(f"[yellow]Warning:[/] {e}")
+    if len(sports) > 1:
+        console.print(f"[bold green]Total:[/] {total_games} games, {total_odds} odds across {len(sports)} sports.")
 
 
 @app.command()

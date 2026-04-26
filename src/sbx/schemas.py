@@ -17,7 +17,7 @@ class _Base(BaseModel):
 
 
 class GameDTO(_Base):
-    sport: Literal["MLB", "NBA", "NFL"]
+    sport: Literal["MLB", "NBA", "NFL", "UFC", "Tennis"]
     ext_id: Optional[str] = None
     home_team: str
     away_team: str
@@ -34,7 +34,7 @@ class GameDTO(_Base):
 
 
 class OddsQuoteDTO(_Base):
-    market: Literal["moneyline", "runline", "total"]
+    market: Literal["moneyline", "runline", "spread", "total"]
     side: Literal["home", "away", "over", "under"]
     line: Optional[float] = None
     price_american: int

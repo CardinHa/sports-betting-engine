@@ -69,11 +69,32 @@ def register_default_providers() -> None:
         provider_registry.register("results", "MLB", MockResultsProvider())
         return
     from sbx.providers.mlb_statsapi import MlbStatsApiResultsProvider, MlbStatsApiScheduleProvider
-    from sbx.providers.odds_api import OddsApiProvider
+    from sbx.providers.odds_api import (
+        OddsApiProvider,
+        OddsApiScheduleProvider,
+        TennisOddsApiProvider,
+    )
     from sbx.providers.open_meteo import OpenMeteoProvider
     from sbx.providers.pybaseball_provider import PybaseballPlayerStats
     provider_registry.register("schedule", "MLB", MlbStatsApiScheduleProvider())
-    provider_registry.register("odds", "MLB", OddsApiProvider(s.odds_api_key))
+    provider_registry.register("odds", "MLB", OddsApiProvider(s.odds_api_key, sport="MLB"))
     provider_registry.register("weather", "MLB", OpenMeteoProvider())
     provider_registry.register("players", "MLB", PybaseballPlayerStats())
     provider_registry.register("results", "MLB", MlbStatsApiResultsProvider())
+
+    # Data-collection-only sports (no models yet — see Wave 4c plan).
+    # Schedule + odds derive from OddsAPI's events listing for each sport.
+    for extra_sport in ("NBA", "UFC"):
+        provider_registry.register(
+            "schedule", extra_sport,
+            OddsApiScheduleProvider(s.odds_api_key, sport=extra_sport),
+        )
+        provider_registry.register(
+            "odds", extra_sport,
+            OddsApiProvider(s.odds_api_key, sport=extra_sport),
+        )
+
+    # Tennis aggregates across active per-tournament OddsAPI keys.
+    tennis_provider = TennisOddsApiProvider(s.odds_api_key)
+    provider_registry.register("schedule", "Tennis", tennis_provider)
+    provider_registry.register("odds", "Tennis", tennis_provider)
