@@ -68,13 +68,12 @@ def register_default_providers() -> None:
         provider_registry.register("players", "MLB", MockPlayerStatsProvider())
         provider_registry.register("results", "MLB", MockResultsProvider())
         return
-    from sbx.providers.mock.mock_schedule import MockScheduleProvider
-    from sbx.providers.mock.mock_odds import MockOddsProvider
-    from sbx.providers.mock.mock_weather import MockWeatherProvider
-    from sbx.providers.mock.mock_players import MockPlayerStatsProvider
-    from sbx.providers.mock.mock_results import MockResultsProvider
-    provider_registry.register("schedule", "MLB", MockScheduleProvider())
-    provider_registry.register("odds", "MLB", MockOddsProvider())
-    provider_registry.register("weather", "MLB", MockWeatherProvider())
-    provider_registry.register("players", "MLB", MockPlayerStatsProvider())
-    provider_registry.register("results", "MLB", MockResultsProvider())
+    from sbx.providers.mlb_statsapi import MlbStatsApiResultsProvider, MlbStatsApiScheduleProvider
+    from sbx.providers.odds_api import OddsApiProvider
+    from sbx.providers.open_meteo import OpenMeteoProvider
+    from sbx.providers.pybaseball_provider import PybaseballPlayerStats
+    provider_registry.register("schedule", "MLB", MlbStatsApiScheduleProvider())
+    provider_registry.register("odds", "MLB", OddsApiProvider(s.odds_api_key))
+    provider_registry.register("weather", "MLB", OpenMeteoProvider())
+    provider_registry.register("players", "MLB", PybaseballPlayerStats())
+    provider_registry.register("results", "MLB", MlbStatsApiResultsProvider())
