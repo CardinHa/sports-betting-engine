@@ -1,10 +1,30 @@
 from __future__ import annotations
 
+import sys
 from datetime import date, datetime, timezone
 from typing import Optional
 
 import typer
 from rich.console import Console
+
+
+def _ensure_utf8_streams() -> None:
+    """Reconfigure stdout/stderr to UTF-8 with replacement on Windows non-TTY.
+
+    Without this, redirecting `sbx evaluate > out.txt` on Windows crashes when
+    Rich emits box-drawing or em-dash glyphs (cp1252 can't encode them).
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
+_ensure_utf8_streams()
 
 from sbx.core.config import get_settings
 from sbx.core.logging import configure_logging
