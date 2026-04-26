@@ -10,6 +10,8 @@ htmlcov/
 /data/*.db-journal
 /data/*.db-shm
 /data/*.db-wal
+/data/cache/
+/data/logs/
 .env
 *.db
 *.db-journal

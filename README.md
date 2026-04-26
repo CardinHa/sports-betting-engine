@@ -45,6 +45,33 @@ CLI (Typer) → Pipelines → Features + Models → Edge/Risk → Reporting
 - Historical hit-rate for the market/side
 - Risk score and pass/propose gate reasoning
 
+## Daily automation (Windows Task Scheduler)
+
+Two scheduled tasks keep data flowing without manual runs:
+
+- **DailyMorning** (default 10:00 local) — `sbx results -d <yesterday>` then `sbx grade --from <yesterday> --to <yesterday>`
+- **DailyAfternoon** (default 16:00 local) — `sbx ingest -d <today>` then `sbx recommend -d <today>`
+
+Install (idempotent — re-running updates the times):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_scheduled_tasks.ps1
+# Custom times:
+powershell -ExecutionPolicy Bypass -File scripts\install_scheduled_tasks.ps1 -MorningTime 09:30 -AfternoonTime 15:30
+```
+
+Logs land in `data\logs\daily_<date>_<morning|afternoon>.log`.
+
+Inspect / trigger / remove:
+
+```powershell
+Get-ScheduledTask -TaskPath \SBX\
+Start-ScheduledTask -TaskPath \SBX\ -TaskName DailyAfternoon  # run now
+powershell -ExecutionPolicy Bypass -File scripts\uninstall_scheduled_tasks.ps1
+```
+
+Tasks run only when the user is logged on (no stored password). Times are local — set them so the morning run lands after MLB games are final and the afternoon run lands before first pitch.
+
 ## Development
 
 ```powershell
