@@ -222,5 +222,97 @@ def history_parlays(last: int = typer.Option(20, "--last", help="Show last N par
             )
 
 
+@app.command("ask")
+def ask_cmd(
+    target: str = typer.Argument(..., help="Recommendation ID or a natural-language question"),
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON instead of text"),
+) -> None:
+    """Interrogate picks — by rec ID or free-form question."""
+    _setup()
+    from sbx.qa.llm import LLMUnavailable, get_llm_client
+    from sbx.qa.retriever import load_pick_context, load_picks_for_question
+    from sbx.qa.sanitizer import sanitize
+    from sbx.qa.verdict import build_answer_from_pick
+    from sbx.reporting.qa_formatter import format_qa_json, format_qa_text
+
+    llm = get_llm_client()
+    today = datetime.now(tz=timezone.utc).date()
+
+    contexts = []
+    if target.isdigit():
+        contexts = [load_pick_context(int(target))]
+    else:
+        contexts = load_picks_for_question(target, today=today)
+        if not contexts:
+            console.print(f"No picks matched '{target}'. Try a rec ID or open-pick keywords.")
+            return
+
+    for ctx in contexts:
+        question = target if not target.isdigit() else None
+        answer = build_answer_from_pick(ctx, question)
+        try:
+            prose = llm.phrase(answer)
+            sanitized = sanitize(prose, answer.numeric_facts)
+        except LLMUnavailable:
+            sanitized = None
+        if json_out:
+            console.print(format_qa_json(answer, sanitized))
+        else:
+            console.print(format_qa_text(answer, sanitized))
+
+
+@app.command("ask-external")
+def ask_external_cmd(
+    text: Optional[str] = typer.Argument(None, help="Free-form pick text"),
+    game: Optional[str] = typer.Option(None, "--game"),
+    market: Optional[str] = typer.Option(None, "--market"),
+    side: Optional[str] = typer.Option(None, "--side"),
+    price: Optional[int] = typer.Option(None, "--price"),
+    stake: Optional[float] = typer.Option(None, "--stake"),
+    line: Optional[float] = typer.Option(None, "--line"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Evaluate an external pick — by flags or free-form text."""
+    _setup()
+    from sbx.qa.external_evaluator import evaluate_external
+    from sbx.qa.external_parser import ParseUnavailable, parse_freeform, parse_structured
+    from sbx.qa.llm import LLMUnavailable, get_llm_client
+    from sbx.qa.sanitizer import sanitize
+    from sbx.qa.verdict import build_answer_from_external
+    from sbx.reporting.qa_formatter import format_qa_json, format_qa_text
+
+    if game and market and side:
+        flags = {"game": game, "market": market, "side": side,
+                 "price": price or -110, "stake": stake, "line": line}
+        spec = parse_structured(flags)
+    elif text:
+        llm = get_llm_client()
+        try:
+            result = parse_freeform(text, llm)
+        except ParseUnavailable as e:
+            console.print(f"Cannot parse free-form pick: {e}")
+            console.print("Pass --game --market --side --price explicitly.")
+            return
+        spec = result.spec
+    else:
+        console.print("Provide either a free-form text or --game/--market/--side/--price flags.")
+        raise typer.Exit(code=1)
+
+    today = datetime.now(tz=timezone.utc).date()
+    verdict = evaluate_external(spec, today=today)
+    answer = build_answer_from_external(verdict)
+
+    llm = get_llm_client()
+    try:
+        prose = llm.phrase(answer)
+        sanitized = sanitize(prose, answer.numeric_facts)
+    except LLMUnavailable:
+        sanitized = None
+    if json_out:
+        console.print(format_qa_json(answer, sanitized))
+    else:
+        console.print(format_qa_text(answer, sanitized))
+
+
 def main() -> None:
     app()
