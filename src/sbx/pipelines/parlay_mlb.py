@@ -6,7 +6,11 @@ from datetime import date, datetime, timezone
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
-from sbx.data.repo import insert_parlay, list_approved_recs_for_date
+from sbx.data.repo import (
+    delete_ungraded_parlays_for_date,
+    insert_parlay,
+    list_approved_recs_for_date,
+)
 from sbx.parlay.builder import LegCandidate, ParlayTemplate, build_parlays
 from sbx.parlay.correlation import CorrelationTable
 from sbx.parlay.filter import FilterConfig, apply_filters
@@ -44,6 +48,12 @@ def build_parlays_for_date(on_date: date) -> ParlayPipelineResult:
         if not recs:
             log.info("parlay_no_recs", date=on_date.isoformat())
             return result
+
+        cleared = delete_ungraded_parlays_for_date(
+            s, on_date=on_date, sport="MLB", model_version=_MODEL_VERSION,
+        )
+        if cleared:
+            log.info("parlay_cleared_stale", date=on_date.isoformat(), cleared=cleared)
 
         legs = [
             LegCandidate(

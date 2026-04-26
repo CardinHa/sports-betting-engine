@@ -20,3 +20,45 @@ def test_recommend_mlb_day_produces_recs():
             assert r.suggested_units >= 0
             assert 0 < r.model_prob < 1
             assert r.status in ("proposed", "rejected")
+
+
+def test_recommend_mlb_day_is_idempotent():
+    migrate()
+    register_default_providers()
+    d = date(2026, 4, 17)
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+    with session_scope() as s:
+        first = s.query(Recommendation).count()
+    assert first > 0
+    recommend_mlb_day(d)
+    with session_scope() as s:
+        second = s.query(Recommendation).count()
+    assert second == first, f"recommend should be idempotent: {first} -> {second}"
+
+
+def test_recommend_mlb_day_preserves_graded_recs():
+    from datetime import datetime, timezone
+
+    migrate()
+    register_default_providers()
+    d = date(2026, 4, 17)
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        first = s.query(Recommendation).all()
+        first_id = first[0].id
+        first[0].result = "hit"
+        first[0].realized_units = 1.0
+        first[0].graded_at_utc = datetime.now(tz=timezone.utc)
+        first_count = len(first)
+
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        graded = s.get(Recommendation, first_id)
+        assert graded is not None, "graded rec was deleted on rerun"
+        assert graded.result == "hit"
+        total = s.query(Recommendation).count()
+    assert total >= first_count, "rerun should not lose graded data"

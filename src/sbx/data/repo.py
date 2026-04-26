@@ -151,6 +151,99 @@ def list_approved_recs_for_date(session: Session, on_date: date, sport: str = "M
     )
 
 
+def delete_ungraded_recs_for_date(
+    session: Session,
+    *,
+    on_date: date,
+    sport: str,
+    model_version: str,
+) -> tuple[int, int]:
+    """Delete ungraded recommendations for (date, sport, model_version) and any
+    ungraded parlays whose legs reference them. Graded rows are preserved.
+
+    Returns (parlays_deleted, recs_deleted).
+    """
+    start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+
+    rec_ids = [
+        rid for (rid,) in session.query(Recommendation.id)
+        .join(Game, Recommendation.game_id == Game.id)
+        .filter(
+            Recommendation.sport == sport,
+            Recommendation.model_version == model_version,
+            Recommendation.result.is_(None),
+            Game.start_time_utc >= start,
+            Game.start_time_utc < end,
+        )
+        .all()
+    ]
+    if not rec_ids:
+        return 0, 0
+
+    parlay_ids = [
+        pid for (pid,) in session.query(Parlay.id)
+        .join(ParlayLeg, ParlayLeg.parlay_id == Parlay.id)
+        .filter(
+            ParlayLeg.recommendation_id.in_(rec_ids),
+            Parlay.result.is_(None),
+        )
+        .distinct()
+        .all()
+    ]
+    if parlay_ids:
+        session.query(ParlayLeg).filter(ParlayLeg.parlay_id.in_(parlay_ids)).delete(
+            synchronize_session=False
+        )
+        session.query(Parlay).filter(Parlay.id.in_(parlay_ids)).delete(
+            synchronize_session=False
+        )
+        session.flush()
+
+    session.query(Recommendation).filter(Recommendation.id.in_(rec_ids)).delete(
+        synchronize_session=False
+    )
+    session.flush()
+    return len(parlay_ids), len(rec_ids)
+
+
+def delete_ungraded_parlays_for_date(
+    session: Session,
+    *,
+    on_date: date,
+    sport: str,
+    model_version: str,
+) -> int:
+    """Delete ungraded parlays for (date, sport, model_version). Date is inferred
+    via legs -> recs -> games. Cascades to legs."""
+    start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    parlay_ids = [
+        pid for (pid,) in session.query(Parlay.id)
+        .join(ParlayLeg, ParlayLeg.parlay_id == Parlay.id)
+        .join(Recommendation, ParlayLeg.recommendation_id == Recommendation.id)
+        .join(Game, Recommendation.game_id == Game.id)
+        .filter(
+            Parlay.sport == sport,
+            Parlay.model_version == model_version,
+            Parlay.result.is_(None),
+            Game.start_time_utc >= start,
+            Game.start_time_utc < end,
+        )
+        .distinct()
+        .all()
+    ]
+    if parlay_ids:
+        session.query(ParlayLeg).filter(ParlayLeg.parlay_id.in_(parlay_ids)).delete(
+            synchronize_session=False
+        )
+        session.query(Parlay).filter(Parlay.id.in_(parlay_ids)).delete(
+            synchronize_session=False
+        )
+        session.flush()
+    return len(parlay_ids)
+
+
 def insert_parlay(
     session: Session,
     *,

@@ -9,7 +9,7 @@ from sbx.confidence import ConfidenceInput, compute_confidence, tier_label
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
-from sbx.data.repo import list_games_for_date
+from sbx.data.repo import delete_ungraded_recs_for_date, list_games_for_date
 from sbx.data.schema import Recommendation
 from sbx.edge.odds import american_to_decimal, american_to_implied, devig_two_way
 from sbx.edge.value import ValueResult
@@ -106,6 +106,17 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
         if not games:
             log.info("no_games", date=on_date.isoformat())
             return result
+
+        parlays_cleared, recs_cleared = delete_ungraded_recs_for_date(
+            s, on_date=on_date, sport="MLB", model_version=_MODEL_VERSION,
+        )
+        if recs_cleared or parlays_cleared:
+            log.info(
+                "recommend_cleared_stale",
+                date=on_date.isoformat(),
+                recs_cleared=recs_cleared,
+                parlays_cleared=parlays_cleared,
+            )
 
         games_dto: list[GameDTO] = []
         for g in games:
