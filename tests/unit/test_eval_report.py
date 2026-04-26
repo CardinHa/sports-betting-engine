@@ -37,3 +37,25 @@ def test_build_evaluation_report_end_to_end():
         assert runs[0].brier_score is not None
         pts = s.query(CalibrationPoint).all()
         assert len(pts) == 10
+
+
+def test_grade_result_reflects_full_history_on_rerun():
+    """Re-running evaluation should report all graded recs in the date range,
+    not just the ones newly graded by this call (which would be 0 on rerun)."""
+    migrate()
+    register_default_providers()
+    d = _today()
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+    ingest_results_mlb(d)
+
+    first = build_evaluation_report(date(2026, 4, 16), date(2026, 4, 19))
+    assert first.grade_result.total >= 1
+    expected_total = first.grade_result.total
+    expected_hits = first.grade_result.hits
+    expected_misses = first.grade_result.misses
+
+    second = build_evaluation_report(date(2026, 4, 16), date(2026, 4, 19))
+    assert second.grade_result.total == expected_total
+    assert second.grade_result.hits == expected_hits
+    assert second.grade_result.misses == expected_misses

@@ -67,7 +67,7 @@ def build_evaluation_report(
     model_version: str | None = None,
 ) -> EvaluationReport:
     from sbx.evaluation.parlay_grader import grade_parlays
-    gr = grade_recommendations(date_from, date_to)
+    grade_recommendations(date_from, date_to)
     grade_parlays(date_from, date_to)
 
     start_dt = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
@@ -203,6 +203,14 @@ def build_evaluation_report(
                 mean_observed=cb.mean_observed,
                 count=cb.count,
             ))
+
+    gr = GradeResult(
+        total=len(rec_dicts),
+        hits=sum(1 for r in rec_dicts if r["result"] == "hit"),
+        misses=sum(1 for r in rec_dicts if r["result"] == "miss"),
+        pushes=sum(1 for r in rec_dicts if r["result"] == "push"),
+        voids=sum(1 for r in rec_dicts if r["result"] == "void"),
+    )
 
     return EvaluationReport(
         date_from=date_from,
