@@ -9,7 +9,11 @@ from sbx.confidence import ConfidenceInput, compute_confidence, tier_label
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
-from sbx.data.repo import delete_ungraded_recs_for_date, list_games_for_date
+from sbx.data.repo import (
+    delete_ungraded_recs_for_date,
+    latest_odds_per_game,
+    list_games_for_date,
+)
 from sbx.data.schema import Recommendation
 from sbx.edge.odds import american_to_decimal, american_to_implied, devig_two_way
 from sbx.edge.value import ValueResult
@@ -132,6 +136,42 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
         odds_prov = provider_registry.get("odds", "MLB")
         assert isinstance(odds_prov, OddsProvider)
         odds_map = odds_prov.fetch_odds(games_dto)
+
+        # Backfill from stored odds for any game the live provider didn't return
+        # (OddsAPI silently drops games whose markets are temporarily inactive).
+        missing_game_ids = [
+            g.id for g, g_dto in zip(games, games_dto)
+            if not odds_map.get(g_dto.ext_id or "")
+        ]
+        if missing_game_ids:
+            stored = latest_odds_per_game(s, missing_game_ids)
+            game_id_to_ext = {g.id: g_dto.ext_id for g, g_dto in zip(games, games_dto)}
+            backfilled = 0
+            for gid, rows in stored.items():
+                if not rows:
+                    continue
+                ext = game_id_to_ext.get(gid)
+                if not ext:
+                    continue
+                odds_map[ext] = [
+                    OddsQuoteDTO(
+                        market=r.market, side=r.side, line=r.line,
+                        price_american=r.price_american, book=r.book,
+                        captured_at_utc=(
+                            r.captured_at_utc.replace(tzinfo=timezone.utc)
+                            if r.captured_at_utc.tzinfo is None
+                            else r.captured_at_utc
+                        ),
+                    )
+                    for r in rows
+                ]
+                backfilled += 1
+            if backfilled:
+                log.info(
+                    "recommend_used_stored_odds",
+                    date=on_date.isoformat(),
+                    games_backfilled=backfilled,
+                )
 
         ml_model = MlbMoneylineModel()
         totals_model = MlbTotalsModel()

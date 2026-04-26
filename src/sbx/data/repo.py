@@ -107,6 +107,32 @@ def latest_odds_for_game(session: Session, game_id: int, market: str, side: str,
     return session.scalar(stmt.order_by(Odds.captured_at_utc.desc()))
 
 
+def latest_odds_per_game(session: Session, game_ids: list[int]) -> dict[int, list[Odds]]:
+    """For each game_id, return the most recent Odds row per (market, side, line).
+
+    Used by recommend pipelines to compute on the freshest stored odds when
+    the live provider can't be reached or temporarily drops a game.
+    """
+    if not game_ids:
+        return {}
+    rows = list(
+        session.scalars(
+            select(Odds)
+            .where(Odds.game_id.in_(game_ids))
+            .order_by(Odds.game_id, Odds.captured_at_utc.desc())
+        )
+    )
+    out: dict[int, list[Odds]] = {gid: [] for gid in game_ids}
+    seen: dict[int, set[tuple[str, str, float | None]]] = {gid: set() for gid in game_ids}
+    for r in rows:
+        key = (r.market, r.side, r.line)
+        if key in seen[r.game_id]:
+            continue
+        seen[r.game_id].add(key)
+        out[r.game_id].append(r)
+    return out
+
+
 def upsert_actual_result(
     session: Session,
     *,
