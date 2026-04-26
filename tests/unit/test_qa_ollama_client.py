@@ -59,3 +59,51 @@ def test_parse_pick_returns_spec():
     spec = client.parse_pick("Yankees ML -150 2u")
     assert spec.market == "moneyline"
     assert spec.price_american == -150
+
+
+def test_parse_pick_normalizes_market_alias():
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = json.dumps({
+            "game_hint": "NYY@BOS", "market": "ml",
+            "side": "NYY", "price_american": -150,
+        })
+        return httpx.Response(200, json={"response": content})
+
+    client = _make_client(handler)
+    spec = client.parse_pick("Yankees ML -150")
+    assert spec.market == "moneyline"
+
+
+def test_parse_pick_unavailable_on_unknown_market():
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = json.dumps({
+            "game_hint": "NYY@BOS", "market": "first-five-innings",
+            "side": "NYY", "price_american": -150,
+        })
+        return httpx.Response(200, json={"response": content})
+
+    client = _make_client(handler)
+    with pytest.raises(LLMUnavailable, match="market"):
+        client.parse_pick("Yankees F5 -150")
+
+
+def test_parse_pick_unavailable_on_bad_price():
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = json.dumps({
+            "game_hint": "NYY@BOS", "market": "moneyline",
+            "side": "NYY", "price_american": "not-an-int",
+        })
+        return httpx.Response(200, json={"response": content})
+
+    client = _make_client(handler)
+    with pytest.raises(LLMUnavailable):
+        client.parse_pick("Yankees ML")
+
+
+def test_parse_pick_unavailable_on_infinity_stake():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"response": '{"game_hint":"NYY@BOS","market":"moneyline","side":"NYY","price_american":-150,"stake_units":Infinity}'})
+
+    client = _make_client(handler)
+    with pytest.raises(LLMUnavailable, match="finite"):
+        client.parse_pick("Yankees ML")

@@ -368,7 +368,10 @@ def chat_cmd(
             sanitized = None
         out = format_qa_text(answer, sanitized)
         console.print(out)
-        history.append((user_input, sanitized.prose if sanitized else "[structured]"))
+        if sanitized is not None and not sanitized.discarded:
+            history.append((user_input, sanitized.prose))
+        else:
+            history.append((user_input, "[unavailable]"))
         if len(history) > 6:
             history.pop(0)
 

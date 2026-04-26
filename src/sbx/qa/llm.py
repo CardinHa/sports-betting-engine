@@ -47,6 +47,7 @@ class StubLLMClient:
 
 
 import json
+import math
 
 import httpx
 
@@ -112,17 +113,27 @@ class OllamaClient:
         return self._generate(_PHRASE_SYS_PROMPT, user)
 
     def parse_pick(self, text: str) -> PickSpec:
+        from sbx.qa.external_parser import _normalize_market
         raw = self._generate(_PARSE_SYS_PROMPT, text)
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as e:
             raise LLMUnavailable(f"parse_pick: model returned non-JSON: {raw[:100]}") from e
+        try:
+            market = _normalize_market(str(data.get("market", "moneyline")))
+            price = int(data.get("price_american", -110))
+            stake_raw = data.get("stake_units")
+            stake = float(stake_raw) if stake_raw is not None else None
+            if stake is not None and not math.isfinite(stake):
+                raise ValueError(f"non-finite stake_units: {stake_raw}")
+        except (ValueError, TypeError) as e:
+            raise LLMUnavailable(f"parse_pick: invalid field in {raw[:100]}: {e}") from e
         return PickSpec(
             game_hint=str(data.get("game_hint", "")),
-            market=str(data.get("market", "moneyline")),
+            market=market,
             side=str(data.get("side", "")),
-            price_american=int(data.get("price_american", -110)),
-            stake_units=(float(data["stake_units"]) if data.get("stake_units") is not None else None),
+            price_american=price,
+            stake_units=stake,
         )
 
 

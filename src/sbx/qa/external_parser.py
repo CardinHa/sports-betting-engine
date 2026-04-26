@@ -80,7 +80,7 @@ def parse_freeform(text: str, llm) -> ParseResult:
         spec = llm.parse_pick(text)
     except Exception as e:
         from sbx.qa.llm import LLMUnavailable
-        if isinstance(e, LLMUnavailable):
+        if isinstance(e, (LLMUnavailable, ValueError, TypeError)):
             raise ParseUnavailable(str(e)) from e
         raise
     return ParseResult(spec=spec, confidence=0.9, ambiguities=[])
