@@ -314,5 +314,64 @@ def ask_external_cmd(
         console.print(format_qa_text(answer, sanitized))
 
 
+@app.command("chat")
+def chat_cmd(
+    date_str: Optional[str] = typer.Option(None, "--date", help="Anchor date (default: today UTC)"),
+) -> None:
+    """Open a REPL for Q&A over picks. Slash commands: /pick <id>, /quit."""
+    _setup()
+    from sbx.qa.llm import LLMUnavailable, get_llm_client
+    from sbx.qa.retriever import load_pick_context, load_picks_for_question
+    from sbx.qa.sanitizer import sanitize
+    from sbx.qa.verdict import build_answer_from_pick
+    from sbx.reporting.qa_formatter import format_qa_text
+
+    today = _parse_date(date_str)
+    llm = get_llm_client()
+    history: list[tuple[str, str]] = []
+    open_ctx = None
+
+    console.print("[bold]sbx chat[/] — type /quit to exit, /pick <id> to drill into a pick.")
+    while True:
+        try:
+            user_input = input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print()
+            break
+        if not user_input:
+            continue
+        if user_input in ("/quit", "/exit"):
+            break
+        if user_input.startswith("/pick "):
+            try:
+                rec_id = int(user_input.split()[1])
+                open_ctx = load_pick_context(rec_id)
+                answer = build_answer_from_pick(open_ctx, question=None)
+            except (ValueError, IndexError) as e:
+                console.print(f"Bad /pick command: {e}")
+                continue
+        else:
+            if open_ctx is not None and any(w in user_input.lower() for w in ("this", "it", "the pick")):
+                answer = build_answer_from_pick(open_ctx, question=user_input)
+            else:
+                contexts = load_picks_for_question(user_input, today=today)
+                if not contexts:
+                    console.print("No picks matched. Try /pick <id> or different keywords.")
+                    continue
+                answer = build_answer_from_pick(contexts[0], question=user_input)
+                open_ctx = contexts[0]
+
+        try:
+            prose = llm.phrase(answer, history=tuple(history))
+            sanitized = sanitize(prose, answer.numeric_facts)
+        except LLMUnavailable:
+            sanitized = None
+        out = format_qa_text(answer, sanitized)
+        console.print(out)
+        history.append((user_input, sanitized.prose if sanitized else "[structured]"))
+        if len(history) > 6:
+            history.pop(0)
+
+
 def main() -> None:
     app()
