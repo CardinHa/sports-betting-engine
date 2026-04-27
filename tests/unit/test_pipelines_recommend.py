@@ -1,7 +1,7 @@
 from datetime import date
 
 from sbx.data.db import migrate, session_scope
-from sbx.data.schema import Recommendation
+from sbx.data.schema import Game, Recommendation
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
 from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
@@ -60,6 +60,59 @@ def test_recommend_uses_stored_odds_when_live_returns_nothing(monkeypatch):
     assert recs > 0, (
         f"recommend should use DB-stored odds when live API returns nothing, got {recs} recs "
         f"(evaluated={result.total_evaluated})"
+    )
+
+
+def test_recommend_picks_up_late_posting_odds_on_rerun():
+    """Evening pass adds recs for a game whose odds weren't posted at afternoon time.
+
+    Simulates the gap the DailyEvening scheduled task is designed to plug:
+    afternoon ingest at 16:00 misses late-start games whose odds haven't posted,
+    evening ingest at 18:00 catches them, and the rerun must produce recs.
+    """
+    from sbx.providers import base as providers_base
+    from sbx.providers.mock.mock_odds import MockOddsProvider as _MockOdds
+    from sbx.providers.mock.mock_schedule import MockScheduleProvider as _MockSched
+
+    migrate()
+    d = date(2026, 4, 18)
+
+    late_ext_id = _MockSched().fetch_schedule(d)[0].ext_id
+
+    class _AfternoonOdds:
+        """Live provider at afternoon-pass time: odds not posted yet for late game."""
+        def fetch_odds(self, games):
+            full = _MockOdds().fetch_odds(games)
+            full.pop(late_ext_id, None)
+            return full
+
+    register_default_providers()
+    providers_base.provider_registry.register("odds", "MLB", _AfternoonOdds())
+
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        late_game = s.query(Game).filter(Game.ext_id == late_ext_id).first()
+        assert late_game is not None, "schedule ingest should have stored the late game"
+        recs_before = s.query(Recommendation).filter(
+            Recommendation.game_id == late_game.id
+        ).count()
+    assert recs_before == 0, (
+        f"afternoon pass: late game has no odds, expected 0 recs, got {recs_before}"
+    )
+
+    providers_base.provider_registry.register("odds", "MLB", _MockOdds())
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        late_game = s.query(Game).filter(Game.ext_id == late_ext_id).first()
+        recs_after = s.query(Recommendation).filter(
+            Recommendation.game_id == late_game.id
+        ).count()
+    assert recs_after > 0, (
+        f"evening pass: odds now posted for late game, expected recs, got {recs_after}"
     )
 
 
