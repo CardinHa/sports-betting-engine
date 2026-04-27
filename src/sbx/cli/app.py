@@ -35,7 +35,7 @@ from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
 from sbx.evaluation.grader import grade_recommendations
 from sbx.evaluation.report import build_evaluation_report
-from sbx.pipelines.results_mlb import ingest_results_mlb
+from sbx.pipelines.results_mlb import ingest_results_for_sport, ingest_results_mlb
 from sbx.reporting.formatter import format_day_summary, format_evaluation_text, format_recommendation_json
 
 app = typer.Typer(name="sbx", help="Sports Betting Engine — MLB research & recommendations")
@@ -177,13 +177,17 @@ def show(
 @app.command()
 def results(
     date_str: Optional[str] = typer.Option(None, "--date", "-d", help="YYYY-MM-DD (default: yesterday UTC)"),
+    sport: str = typer.Option("MLB", "--sport", "-s", help="MLB | NBA | UFC | Tennis"),
 ) -> None:
-    """Ingest actual MLB results for a date."""
+    """Ingest actual results for a date and sport."""
     _setup()
     d = _parse_date(date_str)
-    console.print(f"Ingesting results for {d.isoformat()}...")
-    result = ingest_results_mlb(d)
-    console.print(f"[green]Done.[/] {result.results_stored} results stored, {result.games_not_found} games not found.")
+    console.print(f"Ingesting {sport} results for {d.isoformat()}...")
+    result = ingest_results_for_sport(sport, d)
+    console.print(
+        f"[green]Done.[/] {result.results_stored} results stored, "
+        f"{result.games_not_found} games not found."
+    )
     if result.errors:
         for e in result.errors:
             console.print(f"[yellow]Warning:[/] {e}")

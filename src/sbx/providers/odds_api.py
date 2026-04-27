@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Iterable
 
 from sbx.core.logging import get_logger
 from sbx.providers._http import get_json
-from sbx.schemas import GameDTO, OddsQuoteDTO
+from sbx.schemas import GameDTO, GameResultDTO, OddsQuoteDTO
 
 log = get_logger(__name__)
 _BASE = "https://api.the-odds-api.com/v4/sports"
@@ -255,4 +255,121 @@ class TennisOddsApiProvider:
             )
             if quotes:
                 out[ev_ext] = quotes
+        return out
+
+
+def _fetch_scores(sport_key: str, api_key: str, days_from: int = 3) -> list[dict]:
+    if not api_key:
+        return []
+    url = f"{_BASE}/{sport_key}/scores/"
+    params = {"apiKey": api_key, "daysFrom": days_from}
+    try:
+        return get_json(url, params=params, ttl=120) or []
+    except Exception as e:
+        log.warning("odds_api_scores_failed", sport_key=sport_key, error=str(e))
+        return []
+
+
+def _parse_event_to_result(sport: str, event: dict) -> GameResultDTO | None:
+    if not event.get("completed"):
+        return None
+    scores = event.get("scores")
+    if not scores or len(scores) < 2:
+        return None
+    home_name = _normalize_team(event.get("home_team", ""))
+    away_name = _normalize_team(event.get("away_team", ""))
+    if not home_name or not away_name:
+        return None
+    home_score: int | None = None
+    away_score: int | None = None
+    for s in scores:
+        try:
+            v = int(s.get("score"))
+        except (TypeError, ValueError):
+            continue
+        n = _normalize_team(s.get("name", ""))
+        if n == home_name:
+            home_score = v
+        elif n == away_name:
+            away_score = v
+    if home_score is None or away_score is None:
+        return None
+    return GameResultDTO(
+        ext_id=_ext_id_for(sport, event.get("id", "")),
+        home_score=home_score,
+        away_score=away_score,
+        status="final",
+        source="odds_api",
+    )
+
+
+class OddsApiResultsProvider:
+    """Fetches recently-completed scores from OddsAPI for one sport.
+
+    Uses /v4/sports/{key}/scores/?daysFrom=3 — covers any event finished within
+    the past three days, regardless of which day this provider runs. Useful for
+    grading recs even if the morning task is delayed.
+    """
+
+    def __init__(self, api_key: str, sport: str) -> None:
+        if sport not in SPORT_CONFIGS:
+            raise ValueError(f"OddsApiResultsProvider: unsupported sport {sport!r}")
+        self.api_key = api_key
+        self.sport = sport
+        self.sport_key: str = SPORT_CONFIGS[sport]["key"]
+
+    def fetch_results(self, on_date: date) -> list[GameResultDTO]:
+        if not self.api_key:
+            return []
+        events = _fetch_scores(self.sport_key, self.api_key)
+        out: list[GameResultDTO] = []
+        for ev in events:
+            try:
+                ct = datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00"))
+            except (KeyError, ValueError):
+                continue
+            if ct.date() != on_date:
+                continue
+            r = _parse_event_to_result(self.sport, ev)
+            if r is not None:
+                out.append(r)
+        return out
+
+
+class TennisOddsApiResultsProvider:
+    """Aggregates Tennis results across all currently active OddsAPI tournaments."""
+
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
+        self.sport = "Tennis"
+
+    def _active_tennis_keys(self) -> list[str]:
+        if not self.api_key:
+            return []
+        try:
+            data = get_json(f"{_BASE}/", params={"apiKey": self.api_key, "all": "false"}, ttl=3600) or []
+        except Exception as e:
+            log.warning("odds_api_sports_list_failed", error=str(e))
+            return []
+        keys: list[str] = []
+        for s in data:
+            if s.get("group", "").lower() == "tennis" and s.get("active"):
+                key = s.get("key")
+                if isinstance(key, str):
+                    keys.append(key)
+        return keys
+
+    def fetch_results(self, on_date: date) -> list[GameResultDTO]:
+        out: list[GameResultDTO] = []
+        for key in self._active_tennis_keys():
+            for ev in _fetch_scores(key, self.api_key):
+                try:
+                    ct = datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00"))
+                except (KeyError, ValueError):
+                    continue
+                if ct.date() != on_date:
+                    continue
+                r = _parse_event_to_result("Tennis", ev)
+                if r is not None:
+                    out.append(r)
         return out

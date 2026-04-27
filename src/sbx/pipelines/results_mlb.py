@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
+from sbx.core.errors import ProviderError
 from sbx.core.logging import get_logger
 from sbx.data.db import migrate, session_scope
 from sbx.data.repo import get_game_by_ext_id, upsert_actual_result
@@ -18,13 +19,17 @@ class ResultsIngestResult:
     errors: list[str] = field(default_factory=list)
 
 
-def ingest_results_mlb(on_date: date) -> ResultsIngestResult:
+def ingest_results_for_sport(sport: str, on_date: date) -> ResultsIngestResult:
     migrate()
     result = ResultsIngestResult()
-    prov = provider_registry.get("results", "MLB")
+    try:
+        prov = provider_registry.get("results", sport)
+    except ProviderError:
+        log.info("results_no_provider", sport=sport)
+        return result
     assert isinstance(prov, ResultsProvider)
     game_results = prov.fetch_results(on_date)
-    log.info("results_fetched", date=on_date.isoformat(), count=len(game_results))
+    log.info("results_fetched", sport=sport, date=on_date.isoformat(), count=len(game_results))
 
     now = datetime.now(tz=timezone.utc)
     with session_scope() as s:
@@ -44,5 +49,9 @@ def ingest_results_mlb(on_date: date) -> ResultsIngestResult:
             )
             result.results_stored += 1
 
-    log.info("results_ingested", stored=result.results_stored, not_found=result.games_not_found)
+    log.info("results_ingested", sport=sport, stored=result.results_stored, not_found=result.games_not_found)
     return result
+
+
+def ingest_results_mlb(on_date: date) -> ResultsIngestResult:
+    return ingest_results_for_sport("MLB", on_date)
