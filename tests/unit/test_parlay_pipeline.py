@@ -29,6 +29,7 @@ def test_parlay_pipeline_produces_parlays(tmp_path, monkeypatch):
 def test_parlay_pipeline_is_idempotent(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'pl.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
+    monkeypatch.setenv("SBX_PARLAY_MAX_MODEL_MARKET_GAP", "1.0")
     reset_engine_for_tests()
     migrate()
     register_default_providers()
@@ -54,6 +55,7 @@ def test_recommend_rerun_clears_old_parlays(tmp_path, monkeypatch):
     """When recommend runs again, stale ungraded parlays referencing replaced recs must be cleared."""
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'pl.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
+    monkeypatch.setenv("SBX_PARLAY_MAX_MODEL_MARKET_GAP", "1.0")
     reset_engine_for_tests()
     migrate()
     register_default_providers()

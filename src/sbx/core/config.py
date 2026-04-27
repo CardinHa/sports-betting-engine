@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     parlay_min_joint_ev: float = 0.10
     parlay_max_pairwise_corr: float = 0.35
     parlay_min_joint_prob: float = 0.10
+    parlay_max_model_market_gap: float = 0.30
 
     tier_very_high: float = 80
     tier_high: float = 65

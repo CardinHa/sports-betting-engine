@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -12,6 +13,7 @@ class FilterConfig:
     min_joint_ev: float
     max_pairwise_corr: float
     min_joint_prob: float = 0.0
+    max_model_market_gap: float = math.inf
 
 
 def _max_pairwise_corr(candidate: ParlayCandidate, table: CorrelationTable) -> float:
@@ -36,6 +38,8 @@ def apply_filters(
         if c.ev < cfg.min_joint_ev:
             continue
         if c.joint_prob < cfg.min_joint_prob:
+            continue
+        if c.joint_prob - c.market_joint_prob > cfg.max_model_market_gap:
             continue
         if _max_pairwise_corr(c, table) > cfg.max_pairwise_corr:
             continue

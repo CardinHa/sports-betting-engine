@@ -76,6 +76,7 @@ def build_parlays_for_date(on_date: date) -> ParlayPipelineResult:
             min_joint_ev=s_cfg.parlay_min_joint_ev,
             max_pairwise_corr=s_cfg.parlay_max_pairwise_corr,
             min_joint_prob=s_cfg.parlay_min_joint_prob,
+            max_model_market_gap=s_cfg.parlay_max_model_market_gap,
         )
         kept = apply_filters(candidates, cfg=cfg, table=table)
         result.filtered_out = len(candidates) - len(kept)
