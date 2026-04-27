@@ -17,6 +17,7 @@ from sbx.reporting.formatter import format_evaluation_text
 def test_parlay_calibration_roi_full_flow(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'e2e2d.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
+    monkeypatch.setenv("SBX_PARLAY_MAX_MODEL_MARKET_GAP", "1.0")
     reset_engine_for_tests()
     migrate()
     register_default_providers()

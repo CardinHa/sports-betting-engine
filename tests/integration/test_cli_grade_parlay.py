@@ -24,6 +24,7 @@ def test_grade_cli_reports_parlay_counts(tmp_path, monkeypatch):
 def test_grade_cli_sets_parlay_status_to_settled(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'cs.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
+    monkeypatch.setenv("SBX_PARLAY_MAX_MODEL_MARKET_GAP", "1.0")
     from sbx.data.db import reset_engine_for_tests, session_scope
     from sbx.data.schema import Parlay
     reset_engine_for_tests()
