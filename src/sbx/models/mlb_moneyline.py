@@ -25,7 +25,9 @@ class MlbMoneylineModel:
     def __init__(self) -> None:
         self._pipe = Pipeline([
             ("scaler", StandardScaler()),
-            ("lr", LogisticRegression(C=1.0, max_iter=500, solver="lbfgs")),
+            # C=0.01: heavy L2 keeps weights near zero on synthetic training data
+            # so predict_proba stays near 0.5. Replaced by LightGBM in Wave 2.
+            ("lr", LogisticRegression(C=0.01, max_iter=500, solver="lbfgs")),
         ])
         self._calibrator = IsotonicCalibrator()
         self._fitted = False

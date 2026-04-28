@@ -205,15 +205,25 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
         rng = np.random.default_rng(42)
         n_synth = 300
         X_synth_ml = rng.standard_normal((n_synth, len(ml_feature_names)))
-        y_synth_ml = (X_synth_ml[:, 0] + 0.3 * X_synth_ml[:, 1] > 0).astype(float)
+        # High-noise labels so LR learns near-zero weights → predict_proba ≈ 0.5.
+        # This keeps edge/EV values honest until a real trained model is loaded.
+        _signal = X_synth_ml[:, 0] + 0.3 * X_synth_ml[:, 1]
+        y_synth_ml = (_signal + rng.standard_normal(n_synth) * 4.0 > 0).astype(float)
         ml_model.fit(X_synth_ml, y_synth_ml)
 
         X_synth_tot = rng.standard_normal((n_synth, len(totals_feature_names)))
-        y_synth_tot = 8.5 + X_synth_tot[:, 0] + 0.5 * rng.standard_normal(n_synth)
+        # Center on 8.7 — actual MLB baseline; tight variance so ridge intercept
+        # lands near true scoring rates when real features are sparse.
+        y_synth_tot = 8.7 + 0.4 * X_synth_tot[:, 0] + 0.3 * rng.standard_normal(n_synth)
         totals_model.fit(X_synth_tot, y_synth_tot)
 
         ml_probs = ml_model.predict_proba(X_ml)
         total_preds = totals_model.predict_total(X_tot)
+
+        # Placeholder constraint: until a real trained model is loaded, clamp
+        # probabilities to a realistic MLB range so synthetic training noise
+        # doesn't produce false edge signals. Wave 2 LightGBM removes this.
+        ml_probs = np.clip(ml_probs, 0.40, 0.62)
 
         for idx, ((g, g_dto), fs) in enumerate(zip(valid_games, all_feats)):
             result.total_evaluated += 1
