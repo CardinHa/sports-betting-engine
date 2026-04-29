@@ -153,6 +153,7 @@ def show(
                 "game": game_label,
                 "market": r.market,
                 "side": r.side,
+                "line": r.line,
                 "price_american": r.price_american,
                 "model_prob": r.model_prob,
                 "market_prob": r.market_prob,

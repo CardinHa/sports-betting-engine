@@ -5,8 +5,10 @@ import json
 
 def format_recommendation_text(rec: dict) -> str:
     lines = []
+    line_val = rec.get("line")
+    line_str = f" {line_val}" if line_val is not None else ""
     lines.append(f"{'='*60}")
-    lines.append(f"  {rec['game']} — {rec['market'].title()} ({rec['side'].title()})")
+    lines.append(f"  {rec['game']} — {rec['market'].title()}{line_str} ({rec['side'].title()})")
     lines.append(f"{'='*60}")
     lines.append(f"  Price:          {rec['price_american']:+d}")
     lines.append(f"  Model Prob:     {rec['model_prob']:.1%}")
@@ -52,7 +54,9 @@ def format_day_summary(recs: list[dict]) -> str:
     if rejected:
         lines.append(f"  --- Rejected ({len(rejected)}) ---")
         for r in rejected:
-            lines.append(f"  {r['game']} ({r['market']}/{r['side']}): {r.get('rationale', {}).get('gate_reason', 'n/a')}")
+            line_val = r.get("line")
+            line_str = f" {line_val}" if line_val is not None else ""
+            lines.append(f"  {r['game']} ({r['market']}{line_str}/{r['side']}): {r.get('rationale', {}).get('gate_reason', 'n/a')}")
     return "\n".join(lines)
 
 
