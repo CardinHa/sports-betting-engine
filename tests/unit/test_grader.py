@@ -51,7 +51,8 @@ def test_grade_proposed_becomes_settled():
         assert len(settled) >= 1
         for r in settled:
             assert r.result == "hit"
-            assert r.realized_units == 1.5
+            # 1.5u at -140 (decimal ≈ 1.7143) → profit ≈ 1.5 * 0.7143 ≈ 1.0714u
+            assert r.realized_units == round(1.5 * (1.0 + 100.0/140.0 - 1.0), 4)
             assert r.graded_at_utc is not None
 
 

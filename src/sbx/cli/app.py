@@ -236,6 +236,52 @@ def evaluate(
     console.print(format_evaluation_text(report))
 
 
+@app.command("pl")
+def pl_cmd() -> None:
+    """All-time net P/L summary in units and USD."""
+    _setup()
+    from sqlalchemy import func, select
+
+    from sbx.core.config import get_settings
+    from sbx.data.db import session_scope
+    from sbx.data.schema import Parlay, Recommendation
+
+    unit = get_settings().unit_size
+    with session_scope() as s:
+        rec = s.execute(
+            select(
+                func.count(Recommendation.id),
+                func.sum(Recommendation.realized_units),
+                func.sum(Recommendation.suggested_units),
+            ).where(Recommendation.status == "settled")
+        ).first()
+        par = s.execute(
+            select(
+                func.count(Parlay.id),
+                func.sum(Parlay.realized_units),
+                func.sum(Parlay.suggested_units),
+            ).where(Parlay.status == "settled")
+        ).first()
+
+    rec_n, rec_pl, rec_st = rec[0], (rec[1] or 0.0), (rec[2] or 0.0)
+    par_n, par_pl, par_st = par[0], (par[1] or 0.0), (par[2] or 0.0)
+    total_pl = rec_pl + par_pl
+    total_st = rec_st + par_st
+    sign = "POSITIVE" if total_pl > 0.001 else ("NEGATIVE" if total_pl < -0.001 else "EVEN")
+    roi = (total_pl / total_st * 100) if total_st > 0 else 0.0
+
+    console.print(f"\n[bold]ALL-TIME P/L[/bold]   (1u = ${unit:.2f})")
+    console.print(f"  Straight: {rec_n:>5d} settled  {rec_pl:+.2f}u  (${rec_pl*unit:+,.2f})")
+    console.print(f"  Parlays:  {par_n:>5d} settled  {par_pl:+.2f}u  (${par_pl*unit:+,.2f})")
+    console.print(f"  {'-'*48}")
+    color = "green" if total_pl > 0 else ("red" if total_pl < 0 else "yellow")
+    console.print(
+        f"  [bold {color}]NET: {sign} {total_pl:+.2f}u  (${total_pl*unit:+,.2f})[/bold {color}]"
+    )
+    console.print(f"  Total staked: {total_st:.1f}u (${total_st*unit:,.2f})")
+    console.print(f"  ROI: {roi:+.2f}%\n")
+
+
 history_app = typer.Typer(help="Browse historical data.")
 app.add_typer(history_app, name="history")
 

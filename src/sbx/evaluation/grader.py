@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from sbx.data.db import session_scope
 from sbx.data.schema import ActualResult, Game, Recommendation
+from sbx.edge.odds import american_to_decimal
 from sbx.evaluation.outcome import determine_outcome
 
 
@@ -53,9 +54,11 @@ def grade_recommendations(date_from: date, date_to: date) -> GradeResult:
             # Update realized_units if rec was originally proposed (now or previously
             # settled). Rejected recs always stay at 0 — we track them for the
             # "would-have" counterfactual but don't book P/L.
+            # Hit payout uses decimal odds: profit = stake * (decimal - 1).
             if rec.status in ("proposed", "settled"):
                 if outcome == "hit":
-                    rec.realized_units = rec.suggested_units
+                    decimal_odds = american_to_decimal(rec.price_american)
+                    rec.realized_units = round(rec.suggested_units * (decimal_odds - 1.0), 4)
                 elif outcome == "miss":
                     rec.realized_units = -rec.suggested_units
                 else:

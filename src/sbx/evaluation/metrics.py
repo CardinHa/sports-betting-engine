@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
+from sbx.edge.odds import american_to_decimal
+
 
 @dataclass(frozen=True)
 class HitRateRow:
@@ -63,18 +65,40 @@ def hit_rate_breakdown(recs: list[dict], group_by: str) -> list[HitRateRow]:
     return rows
 
 
+def _hit_return(stake: float, price_american: int | None) -> float:
+    """Total returned to bettor on a hit = stake * decimal odds. Falls back to
+    2x stake (~+100 odds) if price is missing — only happens for legacy rows."""
+    if price_american is None or price_american == 0:
+        return stake * 2.0
+    return stake * american_to_decimal(int(price_american))
+
+
 def roi_flat(recs: list[dict]) -> RoiResult:
+    """Each settled rec stakes 1 unit. Returned = decimal-odds payout on hit,
+    stake back on push/void, 0 on miss."""
     settled = [r for r in recs if r.get("status") == "settled"]
     staked = float(len(settled))
-    returned = sum(1.0 if r["result"] == "hit" else 0.0 for r in settled)
+    returned = 0.0
+    for r in settled:
+        if r["result"] == "hit":
+            returned += _hit_return(1.0, r.get("price_american"))
+        elif r["result"] in ("push", "void"):
+            returned += 1.0
     pct = ((returned - staked) / staked * 100) if staked > 0 else 0.0
-    return RoiResult(total_staked=staked, total_returned=returned, roi_pct=round(pct, 2))
+    return RoiResult(total_staked=staked, total_returned=round(returned, 4), roi_pct=round(pct, 2))
 
 
 def roi_tiered(recs: list[dict]) -> RoiResult:
+    """Honors suggested_units. Hit pays stake * decimal odds; push/void returns stake."""
     settled = [r for r in recs if r.get("status") == "settled"]
     staked = sum(r["suggested_units"] for r in settled)
-    returned = sum(r["suggested_units"] if r["result"] == "hit" else 0.0 for r in settled)
+    returned = 0.0
+    for r in settled:
+        u = r["suggested_units"]
+        if r["result"] == "hit":
+            returned += _hit_return(u, r.get("price_american"))
+        elif r["result"] in ("push", "void"):
+            returned += u
     pct = ((returned - staked) / staked * 100) if staked > 0 else 0.0
     return RoiResult(total_staked=round(staked, 4), total_returned=round(returned, 4), roi_pct=round(pct, 2))
 

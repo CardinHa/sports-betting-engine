@@ -90,6 +90,7 @@ def build_evaluation_report(
                 "market": r.market,
                 "tier": r.tier,
                 "suggested_units": r.suggested_units,
+                "price_american": r.price_american,
                 "status": r.status,
                 "model_version": r.model_version,
             }
