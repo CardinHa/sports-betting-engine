@@ -70,6 +70,9 @@ def grade_parlays(date_from: date, date_to: date) -> GradeParlaysResult:
     now = datetime.now(tz=timezone.utc)
 
     with session_scope() as s:
+        # Include voided parlays — if a leg's underlying game flipped from
+        # postponed→final, the leg's result may have flipped too, in which
+        # case the parlay outcome needs to be re-rolled-up.
         parlay_ids = s.execute(
             select(Parlay.id).distinct()
             .join(ParlayLeg, ParlayLeg.parlay_id == Parlay.id)
@@ -78,7 +81,7 @@ def grade_parlays(date_from: date, date_to: date) -> GradeParlaysResult:
             .where(
                 Game.start_time_utc >= start,
                 Game.start_time_utc < end,
-                Parlay.result.is_(None),
+                (Parlay.result.is_(None)) | (Parlay.result == "void"),
             )
         ).scalars().all()
         parlays = [s.get(Parlay, pid) for pid in parlay_ids]

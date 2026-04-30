@@ -8,8 +8,17 @@ def determine_outcome(
     home_score: int,
     away_score: int,
     game_status: str,
+    innings_played: float | None = None,
 ) -> str:
+    # Void only if the game ended before regulation completed:
+    #   - 9.0+ innings → complete
+    #   - 8.5 innings (top of 9 done, home leading, didn't bat) → complete
+    #   - <8.5 innings → shortened/void
+    # A delayed/paused game that resumes and finishes is "final" with innings_played
+    # ≥ 8.5, so it grades normally — only true postponements / rain-shortened games void.
     if game_status in ("postponed", "suspended"):
+        return "void"
+    if innings_played is not None and innings_played < 8.5:
         return "void"
 
     if market == "moneyline":

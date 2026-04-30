@@ -123,3 +123,4 @@ class GameResultDTO(_Base):
     away_score: int
     status: Literal["final", "postponed", "suspended"]
     source: str
+    innings_played: Optional[float] = None

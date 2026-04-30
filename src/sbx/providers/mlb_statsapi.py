@@ -56,17 +56,28 @@ class MlbStatsApiResultsProvider:
                 if g.get("status", {}).get("abstractGameState") != "Final":
                     continue
                 try:
-                    teams = g["linescore"]["teams"]
+                    linescore = g["linescore"]
+                    teams = linescore["teams"]
                     home_runs = int(teams["home"]["runs"])
                     away_runs = int(teams["away"]["runs"])
                 except (KeyError, TypeError, ValueError) as e:
                     log.warning("skip_unscored_final", gamePk=g.get("gamePk"), error=str(e))
                     continue
+                # MLB linescore: currentInning is the inning the game ended on,
+                # isTopInning=True means top of N was active when it ended.
+                # Regulation home win without home batting → top of 9 done, home leading
+                # → record as 8.5. Anything else → currentInning if bottom done, else N-0.5.
+                innings_played: float | None = None
+                cur_inning = linescore.get("currentInning")
+                if isinstance(cur_inning, int):
+                    is_top = bool(linescore.get("isTopInning", False))
+                    innings_played = float(cur_inning) - (0.5 if is_top else 0.0)
                 out.append(GameResultDTO(
                     ext_id=f"MLB-{g['gamePk']}",
                     home_score=home_runs,
                     away_score=away_runs,
                     status="final",
                     source="mlb_statsapi",
+                    innings_played=innings_played,
                 ))
         return out

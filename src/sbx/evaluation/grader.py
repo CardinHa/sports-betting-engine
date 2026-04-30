@@ -26,13 +26,18 @@ def grade_recommendations(date_from: date, date_to: date) -> GradeResult:
     now = datetime.now(tz=timezone.utc)
 
     with session_scope() as s:
+        # Pick up ungraded recs AND previously-voided recs whose game has
+        # since gone final (postponed games that were rescheduled and played).
         stmt = (
             select(Recommendation, ActualResult)
             .join(Game, Recommendation.game_id == Game.id)
             .join(ActualResult, Game.id == ActualResult.game_id)
             .where(Game.start_time_utc >= start)
             .where(Game.start_time_utc < end)
-            .where(Recommendation.result.is_(None))
+            .where(
+                (Recommendation.result.is_(None))
+                | ((Recommendation.result == "void") & (ActualResult.status == "final"))
+            )
         )
         rows = list(s.execute(stmt))
 
@@ -40,11 +45,15 @@ def grade_recommendations(date_from: date, date_to: date) -> GradeResult:
             outcome = determine_outcome(
                 rec.market, rec.side, rec.line,
                 actual.home_score, actual.away_score, actual.status,
+                innings_played=actual.innings_played,
             )
             rec.result = outcome
             rec.graded_at_utc = now
 
-            if rec.status == "proposed":
+            # Update realized_units if rec was originally proposed (now or previously
+            # settled). Rejected recs always stay at 0 — we track them for the
+            # "would-have" counterfactual but don't book P/L.
+            if rec.status in ("proposed", "settled"):
                 if outcome == "hit":
                     rec.realized_units = rec.suggested_units
                 elif outcome == "miss":

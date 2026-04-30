@@ -142,12 +142,14 @@ def upsert_actual_result(
     status: str,
     settled_at_utc: datetime,
     source: str,
+    innings_played: float | None = None,
 ) -> ActualResult:
     existing = session.scalar(select(ActualResult).where(ActualResult.game_id == game_id))
     if existing is None:
         ar = ActualResult(
             game_id=game_id, home_score=home_score, away_score=away_score,
             status=status, settled_at_utc=settled_at_utc, source=source,
+            innings_played=innings_played,
         )
         session.add(ar)
     else:
@@ -156,6 +158,7 @@ def upsert_actual_result(
         existing.status = status
         existing.settled_at_utc = settled_at_utc
         existing.source = source
+        existing.innings_played = innings_played
         ar = existing
     session.flush()
     return ar

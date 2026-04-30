@@ -150,6 +150,9 @@ class ActualResult(Base):
     status: Mapped[str] = mapped_column(String(16))
     settled_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(16))
+    # 9.0 = full regulation, 8.5 = top-9 done & home leading & didn't bat,
+    # <8.5 = shortened → void at grade time. None on legacy rows.
+    innings_played: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
 class CliAction(Base):

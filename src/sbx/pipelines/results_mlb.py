@@ -46,6 +46,7 @@ def ingest_results_for_sport(sport: str, on_date: date) -> ResultsIngestResult:
                 status=gr.status,
                 settled_at_utc=now,
                 source=gr.source,
+                innings_played=gr.innings_played,
             )
             result.results_stored += 1
 
