@@ -116,6 +116,42 @@ def test_recommend_picks_up_late_posting_odds_on_rerun():
     )
 
 
+def test_recommend_skips_combos_with_graded_recs():
+    """Re-running recommend after grading must not create duplicate recs.
+
+    Historical bug: delete_ungraded_recs_for_date kept graded recs (correct),
+    but the rest of the pipeline still emitted fresh recs for the same combos,
+    so each rerun stacked another copy of every settled pick.
+    """
+    from datetime import datetime, timezone
+
+    from sbx.data.schema import Recommendation as Rec
+
+    migrate()
+    register_default_providers()
+    d = date(2026, 4, 17)
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+
+    # Mark every rec from the first run as graded so each combo is "locked".
+    with session_scope() as s:
+        first_recs = s.query(Rec).all()
+        for r in first_recs:
+            r.result = "hit"
+            r.realized_units = 1.0
+            r.graded_at_utc = datetime.now(tz=timezone.utc)
+            r.status = "settled"
+        first_count = len(first_recs)
+
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        total = s.query(Rec).count()
+    assert total == first_count, (
+        f"recommend rerun must not create duplicates of graded combos: {first_count} -> {total}"
+    )
+
+
 def test_recommend_mlb_day_preserves_graded_recs():
     from datetime import datetime, timezone
 

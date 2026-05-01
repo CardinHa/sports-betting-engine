@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 import numpy as np
+from sqlalchemy import select
 
 from sbx.confidence import ConfidenceInput, compute_confidence, tier_label
 from sbx.core.config import get_settings
@@ -121,6 +122,26 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                 recs_cleared=recs_cleared,
                 parlays_cleared=parlays_cleared,
             )
+
+        # Build a set of (game_id, market, side, line) combos that already have
+        # a graded rec — re-running recommend must not create a duplicate next
+        # to the locked history. We check this at the per-combo level so that
+        # a partially-graded game can still get recs for its ungraded combos.
+        graded_combos: set[tuple[int, str, str, float | None]] = set()
+        existing_graded = s.execute(
+            select(
+                Recommendation.game_id,
+                Recommendation.market,
+                Recommendation.side,
+                Recommendation.line,
+            ).where(
+                Recommendation.game_id.in_([g.id for g in games]),
+                Recommendation.model_version == _MODEL_VERSION,
+                Recommendation.result.isnot(None),
+            )
+        ).all()
+        for gid, mkt, side, line in existing_graded:
+            graded_combos.add((gid, mkt, side, line))
 
         games_dto: list[GameDTO] = []
         for g in games:
@@ -243,6 +264,8 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                     ("home", home_prob, fair_home, ml_home_q),
                     ("away", 1.0 - home_prob, fair_away, ml_away_q),
                 ]:
+                    if (g.id, "moneyline", side, None) in graded_combos:
+                        continue
                     rec, approved = _build_rec(
                         game=g, market="moneyline", side=side, line=None,
                         model_prob=mp, fair_prob=fp, quote=q,
@@ -266,6 +289,8 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                     ("over", p_over, fair_over, tot_over_q),
                     ("under", p_under, fair_under, tot_under_q),
                 ]:
+                    if (g.id, "total", side, line) in graded_combos:
+                        continue
                     rec, approved = _build_rec(
                         game=g, market="total", side=side, line=line,
                         model_prob=mp, fair_prob=fp, quote=q,

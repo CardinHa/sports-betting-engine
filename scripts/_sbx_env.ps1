@@ -19,7 +19,7 @@ function Resolve-SbxPython {
     $uvRoot = Join-Path $env:APPDATA "uv\python"
     if (Test-Path $uvRoot) {
         $candidate = Get-ChildItem $uvRoot -Directory |
-            Where-Object { $_.Name -match "^cpython-3\.(11|12)\." } |
+            Where-Object { $_.Name -match "^cpython-3\.(11|12|13|14)\." } |
             Sort-Object Name -Descending |
             Select-Object -First 1
         if ($candidate) {
