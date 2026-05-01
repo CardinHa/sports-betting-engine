@@ -92,8 +92,18 @@ def build_parlays(
     templates: Iterable[ParlayTemplate],
     table: CorrelationTable,
 ) -> list[ParlayCandidate]:
+    """Build parlay candidates across templates, deduplicated by leg-set.
+
+    Templates often share leg eligibility (High/Very-High legs satisfy both
+    conservative and balanced), which would otherwise generate identical
+    parlays under different template labels. We process templates in the
+    given order and keep the first occurrence of each unique leg-set, so the
+    "tightest" template wins (conservative before balanced before aggressive
+    when the call site passes them in that order).
+    """
     legs = list(legs)
     out: list[ParlayCandidate] = []
+    seen: set[frozenset[int]] = set()
     for tpl in templates:
         spec = TEMPLATE_SPECS[tpl]
         pool = _eligible_legs(legs, spec["allowed_tiers"])
@@ -102,8 +112,12 @@ def build_parlays(
             for combo in combinations(pool, n):
                 if not _unique_games(combo):
                     continue
+                key = frozenset(l.recommendation_id for l in combo)
+                if key in seen:
+                    continue
                 candidate = _assemble(combo, tpl, table)
                 if candidate.payout_decimal > spec["max_payout"]:
                     continue
+                seen.add(key)
                 out.append(candidate)
     return out

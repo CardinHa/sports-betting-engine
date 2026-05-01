@@ -57,3 +57,37 @@ def test_payout_is_product_of_decimal_prices():
     parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=CorrelationTable(pairs={}))
     expected = american_to_decimal(-150) * american_to_decimal(-140)
     assert abs(parlays[0].payout_decimal - expected) < 1e-6
+
+
+def test_no_duplicate_legsets_across_templates():
+    # Two High-tier legs that both conservative AND balanced would accept.
+    # Without dedup, this generates 2 identical parlays (same legs, different
+    # template label). With dedup, only the first template (conservative) wins.
+    legs = [
+        _leg(1, "moneyline", "home", 0.62, -140, "High", 72),
+        _leg(2, "moneyline", "away", 0.58, +110, "High", 70),
+    ]
+    table = CorrelationTable(pairs={})
+    parlays = build_parlays(
+        legs,
+        templates=[ParlayTemplate.CONSERVATIVE, ParlayTemplate.BALANCED, ParlayTemplate.AGGRESSIVE],
+        table=table,
+    )
+    legsets = [frozenset(l.recommendation_id for l in p.legs) for p in parlays]
+    assert len(legsets) == len(set(legsets)), f"duplicate leg-sets found: {legsets}"
+    # First-match-wins: this leg-set should appear under conservative, not balanced.
+    assert parlays[0].template == "conservative"
+
+
+def test_dedup_template_priority_first_wins():
+    # If we pass balanced first, it wins instead of conservative for shared leg-sets.
+    legs = [
+        _leg(1, "moneyline", "home", 0.62, -140, "High", 72),
+        _leg(2, "moneyline", "away", 0.58, +110, "High", 70),
+    ]
+    parlays = build_parlays(
+        legs,
+        templates=[ParlayTemplate.BALANCED, ParlayTemplate.CONSERVATIVE],
+        table=CorrelationTable(pairs={}),
+    )
+    assert parlays[0].template == "balanced"
