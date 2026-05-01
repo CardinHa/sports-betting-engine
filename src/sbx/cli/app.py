@@ -168,11 +168,59 @@ def show(
                 "rationale": r.rationale_json or {},
                 "hit_rate": (r.rationale_json or {}).get("hit_rate"),
             })
+    # Also pull proposed parlays for the date so they show up alongside straights.
+    parlay_dicts: list[dict] = []
+    with session_scope() as s:
+        from sqlalchemy import select
+
+        from sbx.data.schema import Parlay, ParlayLeg
+        parlays = s.execute(
+            select(Parlay).distinct()
+            .join(ParlayLeg, ParlayLeg.parlay_id == Parlay.id)
+            .join(Recommendation, Recommendation.id == ParlayLeg.recommendation_id)
+            .where(Recommendation.game_id.in_(game_ids))
+            .where(Parlay.status == "proposed")
+            .order_by(Parlay.tier, Parlay.joint_prob.desc())
+        ).scalars().all()
+        for p in parlays:
+            legs = list(s.scalars(
+                select(ParlayLeg).where(ParlayLeg.parlay_id == p.id).order_by(ParlayLeg.leg_order)
+            ))
+            leg_summaries = []
+            for leg in legs:
+                r = s.get(Recommendation, leg.recommendation_id)
+                if r is None:
+                    continue
+                g = game_map.get(r.game_id)
+                game_label = f"{g.home_team} vs {g.away_team}" if g else f"game#{r.game_id}"
+                line_str = f" {r.line}" if r.line is not None else ""
+                leg_summaries.append({
+                    "game": game_label,
+                    "market": r.market,
+                    "line": r.line,
+                    "side": r.side,
+                    "price_american": r.price_american,
+                    "label": f"{game_label} {r.market}{line_str} {r.side} ({r.price_american:+d})",
+                })
+            parlay_dicts.append({
+                "id": p.id,
+                "template": p.template,
+                "num_legs": p.num_legs,
+                "joint_prob": p.joint_prob,
+                "payout_decimal": p.payout_decimal,
+                "tier": p.tier,
+                "suggested_units": p.suggested_units,
+                "suggested_stake": p.suggested_stake,
+                "legs": leg_summaries,
+            })
+
     if format_type == "json":
         for rd in rec_dicts:
             console.print(format_recommendation_json(rd))
+        for pd in parlay_dicts:
+            console.print(format_recommendation_json(pd))
     else:
-        console.print(format_day_summary(rec_dicts))
+        console.print(format_day_summary(rec_dicts, parlays=parlay_dicts))
 
 
 @app.command()

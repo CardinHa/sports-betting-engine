@@ -35,18 +35,28 @@ def format_recommendation_json(rec: dict) -> str:
     return json.dumps(rec, indent=2, default=str)
 
 
-def format_day_summary(recs: list[dict]) -> str:
-    if not recs:
+def format_day_summary(recs: list[dict], parlays: list[dict] | None = None) -> str:
+    parlays = parlays or []
+    if not recs and not parlays:
         return "No recommendations for this date."
     lines = []
     proposed = [r for r in recs if r["status"] == "proposed"]
     rejected = [r for r in recs if r["status"] == "rejected"]
     lines.append(f"\n{'='*60}")
-    lines.append(f"  DAILY SUMMARY — {len(proposed)} proposed, {len(rejected)} rejected")
+    parlay_count = len(parlays)
+    lines.append(
+        f"  DAILY SUMMARY — {len(proposed)} straight proposed, "
+        f"{len(rejected)} rejected, {parlay_count} parlays proposed"
+    )
     lines.append(f"{'='*60}")
     total_units = sum(r["suggested_units"] for r in proposed)
     total_stake = sum(r["suggested_stake"] for r in proposed)
-    lines.append(f"  Total Units: {total_units:.1f}u  |  Total Stake: ${total_stake:.2f}")
+    parlay_units = sum(p["suggested_units"] for p in parlays)
+    parlay_stake = sum(p["suggested_stake"] for p in parlays)
+    lines.append(
+        f"  Straight: {total_units:.1f}u  (${total_stake:.2f})  |  "
+        f"Parlay: {parlay_units:.1f}u  (${parlay_stake:.2f})"
+    )
     lines.append("")
     for r in proposed:
         lines.append(format_recommendation_text(r))
@@ -57,6 +67,20 @@ def format_day_summary(recs: list[dict]) -> str:
             line_val = r.get("line")
             line_str = f" {line_val}" if line_val is not None else ""
             lines.append(f"  {r['game']} ({r['market']}{line_str}/{r['side']}): {r.get('rationale', {}).get('gate_reason', 'n/a')}")
+        lines.append("")
+    if parlays:
+        lines.append(f"{'='*60}")
+        lines.append(f"  PARLAYS — {parlay_count} proposed")
+        lines.append(f"{'='*60}")
+        for p in parlays:
+            lines.append(
+                f"  #{p['id']}  template={p['template']}  {p['num_legs']} legs  "
+                f"{p['suggested_units']:.2f}u (${p['suggested_stake']:.2f})  "
+                f"tier={p['tier']}  joint={p['joint_prob']:.3f}  payout={p['payout_decimal']:.2f}x"
+            )
+            for leg in p.get("legs", []):
+                lines.append(f"      • {leg['label']}")
+            lines.append("")
     return "\n".join(lines)
 
 
