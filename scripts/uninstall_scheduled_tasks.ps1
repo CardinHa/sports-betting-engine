@@ -6,7 +6,7 @@ param([string]$TaskFolder = "SBX")
 $ErrorActionPreference = "Stop"
 $taskPath = "\$TaskFolder\"
 
-foreach ($name in @("DailyMorning", "DailyAfternoon", "DailyEvening")) {
+foreach ($name in @("DailyMorning", "DailyMidday", "DailyAfternoon", "DailyEvening", "DailyLateNight")) {
     $existing = Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction SilentlyContinue
     if ($existing) {
         Write-Host "Removing $taskPath$name"
