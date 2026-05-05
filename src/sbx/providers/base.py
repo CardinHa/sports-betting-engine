@@ -77,11 +77,11 @@ def register_default_providers() -> None:
         TennisOddsApiResultsProvider,
     )
     from sbx.providers.open_meteo import OpenMeteoProvider
-    from sbx.providers.pybaseball_provider import PybaseballPlayerStats
+    from sbx.providers.mlb_stats_player import MlbStatsApiPlayerStats
     provider_registry.register("schedule", "MLB", MlbStatsApiScheduleProvider())
     provider_registry.register("odds", "MLB", OddsApiProvider(s.odds_api_key, sport="MLB"))
     provider_registry.register("weather", "MLB", OpenMeteoProvider())
-    provider_registry.register("players", "MLB", PybaseballPlayerStats())
+    provider_registry.register("players", "MLB", MlbStatsApiPlayerStats())
     provider_registry.register("results", "MLB", MlbStatsApiResultsProvider())
 
     # Data-collection-only sports (no models yet — see Wave 4c plan).
