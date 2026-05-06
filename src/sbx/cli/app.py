@@ -37,6 +37,7 @@ from sbx.evaluation.grader import grade_recommendations
 from sbx.evaluation.report import build_evaluation_report
 from sbx.pipelines.results_mlb import ingest_results_for_sport, ingest_results_mlb
 from sbx.pipelines.backfill_mlb import backfill_mlb_range
+from sbx.train.walk_forward import load_training_data, walk_forward_split, train_lgbm
 from sbx.reporting.formatter import format_day_summary, format_evaluation_text, format_recommendation_json
 
 app = typer.Typer(name="sbx", help="Sports Betting Engine — MLB research & recommendations")
@@ -264,6 +265,44 @@ def backfill(
         console.print(f"[yellow]{len(result.errors)} error(s):[/]")
         for e in result.errors[:10]:
             console.print(f"  {e}")
+
+
+@app.command()
+def train(
+    date_from: str = typer.Option(..., "--from", help="Training data start YYYY-MM-DD"),
+    date_to: str = typer.Option(..., "--to", help="Training data end YYYY-MM-DD"),
+    model_version: str = typer.Option("wave2-lgbm-v1", "--model-version", help="Artifact version tag"),
+) -> None:
+    """Train LightGBM moneyline + totals models on backfilled historical data."""
+    _setup()
+    df = date.fromisoformat(date_from)
+    dt = date.fromisoformat(date_to)
+    console.print(f"Loading training data {df} → {dt}...")
+    rows = load_training_data(df, dt)
+    if not rows:
+        console.print("[red]No training data found. Run `sbx backfill` first.[/]")
+        raise typer.Exit(code=1)
+    console.print(f"  {len(rows)} games with features + results loaded.")
+
+    try:
+        ds = walk_forward_split(rows)
+    except ValueError as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(code=1)
+
+    console.print(
+        f"  Split: train={len(ds.train_rows)} ({ds.train_end_date}), "
+        f"val={len(ds.val_rows)} ({ds.val_start_date}→{ds.val_end_date}), "
+        f"test={len(ds.test_rows)} ({ds.test_start_date}→)"
+    )
+    console.print(f"Training LightGBM models (version={model_version})...")
+    result = train_lgbm(ds, model_version)
+
+    console.print(f"[green]Moneyline:[/] Brier={result.moneyline_metrics.get('brier_score'):.4f}  "
+                  f"prob_std={result.moneyline_metrics.get('prob_std'):.4f}")
+    console.print(f"[green]Totals:[/]    RMSE={result.totals_metrics.get('rmse'):.4f}")
+    if result.moneyline_artifact:
+        console.print(f"[green]Artifacts saved → {result.moneyline_artifact.parent}[/]")
 
 
 @app.command()
