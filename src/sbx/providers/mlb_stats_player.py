@@ -148,7 +148,18 @@ class MlbStatsApiPlayerStats:
             cache_dir=_CACHE_DIR,
             ttl=_ttl(as_of),
         )
-        return _splits_stat(data)
+        result = _splits_stat(data)
+        if result is not None:
+            return result
+        # Fallback: use prior season when current-season stats aren't available yet.
+        prior = season - 1
+        fallback = get_json(
+            f"{_BASE}/people/{player_id}/stats",
+            params={"stats": "season", "group": "pitching", "season": prior, "gameType": "R"},
+            cache_dir=_CACHE_DIR,
+            ttl=_TTL_HIST,
+        )
+        return _splits_stat(fallback)
 
     def _batting_stats(self, player_id: int, as_of: date) -> dict | None:
         season = _season_of(as_of)
@@ -165,7 +176,17 @@ class MlbStatsApiPlayerStats:
             cache_dir=_CACHE_DIR,
             ttl=_ttl(as_of),
         )
-        return _splits_stat(data)
+        result = _splits_stat(data)
+        if result is not None:
+            return result
+        prior = season - 1
+        fallback = get_json(
+            f"{_BASE}/people/{player_id}/stats",
+            params={"stats": "season", "group": "hitting", "season": prior, "gameType": "R"},
+            cache_dir=_CACHE_DIR,
+            ttl=_TTL_HIST,
+        )
+        return _splits_stat(fallback)
 
     # ------------------------------------------------------------------ #
     # Public interface                                                     #

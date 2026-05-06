@@ -36,6 +36,7 @@ from sbx.providers.base import register_default_providers
 from sbx.evaluation.grader import grade_recommendations
 from sbx.evaluation.report import build_evaluation_report
 from sbx.pipelines.results_mlb import ingest_results_for_sport, ingest_results_mlb
+from sbx.pipelines.backfill_mlb import backfill_mlb_range
 from sbx.reporting.formatter import format_day_summary, format_evaluation_text, format_recommendation_json
 
 app = typer.Typer(name="sbx", help="Sports Betting Engine — MLB research & recommendations")
@@ -240,6 +241,29 @@ def results(
     if result.errors:
         for e in result.errors:
             console.print(f"[yellow]Warning:[/] {e}")
+
+
+@app.command()
+def backfill(
+    date_from: str = typer.Option(..., "--from", help="Start date YYYY-MM-DD"),
+    date_to: str = typer.Option(..., "--to", help="End date YYYY-MM-DD"),
+) -> None:
+    """Backfill historical MLB schedule, results, and features (no odds)."""
+    _setup()
+    df = date.fromisoformat(date_from)
+    dt = date.fromisoformat(date_to)
+    console.print(f"Backfilling MLB {df} → {dt}  (Ctrl-C to checkpoint and stop)...")
+    result = backfill_mlb_range(df, dt)
+    console.print(
+        f"[green]Done.[/] {result.dates_processed} dates processed, "
+        f"{result.dates_skipped} skipped, "
+        f"{result.games_processed} games, "
+        f"{result.features_stored} features stored."
+    )
+    if result.errors:
+        console.print(f"[yellow]{len(result.errors)} error(s):[/]")
+        for e in result.errors[:10]:
+            console.print(f"  {e}")
 
 
 @app.command()

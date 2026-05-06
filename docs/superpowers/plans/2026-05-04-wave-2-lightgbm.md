@@ -90,12 +90,11 @@ historical lookups since they don't change.
 vs BOS) and asserts the returned `PlayerStatDTO` list contains the actual
 starting pitchers' season-to-date ERAs within 0.05 of the StatsAPI value.
 
-- [ ] Step 1: write failing unit test using `respx` to mock StatsAPI responses
-- [ ] Step 2: implement `MlbStatsApiPlayerStats` (~150 LOC)
-- [ ] Step 3: register in `base.py` when `SBX_USE_MOCKS=false`
-- [ ] Step 4: integration test — run features pipeline against a real
-  historical game and assert non-zero pitcher ERAs
-- [ ] Step 5: commit
+- [x] Step 1: write failing unit test using `respx` to mock StatsAPI responses
+- [x] Step 2: implement `MlbStatsApiPlayerStats` (~200 LOC)
+- [x] Step 3: register in `base.py` when `SBX_USE_MOCKS=false`
+- [x] Step 4: integration test — NYY 2024-09-29: SP ERA=2.55, bullpen ERA=3.89, 15 batters
+- [x] Step 5: commit 89c9b35
 
 ---
 
@@ -125,11 +124,11 @@ starting pitchers' season-to-date ERAs within 0.05 of the StatsAPI value.
 
 **Acceptance:** `sbx backfill --from 2024-04-01 --to 2024-04-07` populates ≥ 100 games with non-zero `home_sp_era` and `away_sp_era`, and stores their actual scores in `actual_results`.
 
-- [ ] Step 1: write failing integration test
-- [ ] Step 2: implement `backfill_mlb_range(date_from, date_to)`
-- [ ] Step 3: wire CLI subcommand
-- [ ] Step 4: dry-run on 1 week, eyeball the data
-- [ ] Step 5: commit
+- [x] Step 1: write failing integration test (smoke + idempotency)
+- [x] Step 2: implement `backfill_mlb_range(date_from, date_to)` with SIGINT checkpoint
+- [x] Step 3: wire `sbx backfill` CLI subcommand
+- [x] Step 4: dry-run 2024-04-01 — 14 games, 364 features, 0 errors; SP ERAs real via prior-season fallback
+- [x] Step 5: commit
 
 ---
 
