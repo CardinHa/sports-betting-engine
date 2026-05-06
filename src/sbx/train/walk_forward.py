@@ -269,7 +269,38 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
     }
     log.info("lgbm_totals_done", **result.totals_metrics)
 
-    # --- Save artifacts ---
+    # --- Calibrate moneyline probabilities ---
+    from sbx.train.calibrate import IsotonicCalibrator
+    from sbx.train.promotion import PromotionGate
+
+    calibrator = IsotonicCalibrator()
+    val_probas = ml_model.predict(X_val)
+    calibrator.fit(val_probas, y_ml_val)
+    calibrated_test = calibrator.predict(ml_probas)
+
+    # --- Promotion gate on calibrated probabilities ---
+    gate = PromotionGate()
+    gate_result = gate.evaluate(calibrated_test, y_ml_test)
+    result.promoted = gate_result.passed
+    result.promotion_failures = gate_result.failures
+
+    brier_cal = float(np.mean((calibrated_test - y_ml_test) ** 2))
+    result.moneyline_metrics["calibrated_brier"] = round(brier_cal, 4)
+    result.moneyline_metrics["calibrated_std"] = round(float(np.std(calibrated_test)), 4)
+
+    log.info(
+        "lgbm_promotion_gate",
+        passed=gate_result.passed,
+        brier=gate_result.metrics.get("brier_score"),
+        prob_std=gate_result.metrics.get("prob_std"),
+        failures=gate_result.failures,
+    )
+
+    if not gate_result.passed:
+        log.warning("lgbm_promotion_failed", failures=gate_result.failures)
+        return result  # No artifacts saved — caller checks result.promoted
+
+    # --- Save artifacts (only on promotion) ---
     artifact_dir = _MODELS_DIR / model_version
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
@@ -277,7 +308,12 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
     tot_path = artifact_dir / "totals.pkl"
 
     with open(ml_path, "wb") as f:
-        pickle.dump({"model": ml_model, "medians": medians, "feature_keys": _FEATURE_KEYS}, f)
+        pickle.dump({
+            "model": ml_model,
+            "calibrator": calibrator,
+            "medians": medians,
+            "feature_keys": _FEATURE_KEYS,
+        }, f)
     with open(tot_path, "wb") as f:
         pickle.dump({"model": tot_model, "medians": medians, "feature_keys": _FEATURE_KEYS}, f)
 
@@ -292,6 +328,7 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
         "medians": medians,
         "moneyline_metrics": result.moneyline_metrics,
         "totals_metrics": result.totals_metrics,
+        "promoted": True,
     }
     with open(artifact_dir / "metadata.json", "w") as f:
         json.dump(metadata, f, indent=2)

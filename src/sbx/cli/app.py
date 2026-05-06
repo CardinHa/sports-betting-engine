@@ -298,11 +298,17 @@ def train(
     console.print(f"Training LightGBM models (version={model_version})...")
     result = train_lgbm(ds, model_version)
 
-    console.print(f"[green]Moneyline:[/] Brier={result.moneyline_metrics.get('brier_score'):.4f}  "
-                  f"prob_std={result.moneyline_metrics.get('prob_std'):.4f}")
-    console.print(f"[green]Totals:[/]    RMSE={result.totals_metrics.get('rmse'):.4f}")
-    if result.moneyline_artifact:
-        console.print(f"[green]Artifacts saved → {result.moneyline_artifact.parent}[/]")
+    console.print(f"[green]Moneyline:[/] Brier={result.moneyline_metrics.get('brier_score', 0):.4f}  "
+                  f"cal_brier={result.moneyline_metrics.get('calibrated_brier', 0):.4f}  "
+                  f"prob_std={result.moneyline_metrics.get('calibrated_std', 0):.4f}")
+    console.print(f"[green]Totals:[/]    RMSE={result.totals_metrics.get('rmse', 0):.4f}")
+    if result.promoted and result.moneyline_artifact:
+        console.print(f"[green]PROMOTED → {result.moneyline_artifact.parent}[/]")
+    else:
+        console.print("[red]PROMOTION FAILED — artifacts NOT saved.[/]")
+        for f in result.promotion_failures:
+            console.print(f"  [yellow]✗[/] {f}")
+        raise typer.Exit(code=1)
 
 
 @app.command()
