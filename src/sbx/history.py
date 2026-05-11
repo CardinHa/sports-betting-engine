@@ -45,4 +45,9 @@ def hit_rate_for_market(
             )
             if outcome == "hit":
                 hits += 1
-        return HitRate(total=len(rows), hits=hits, rate=hits / len(rows))
+        total = len(rows)
+        # Bayesian shrinkage toward 0.5 with pseudo-count k=10 to reduce noise
+        # when sample size is below ~50. At n=50 the shrinkage is only ~17%.
+        k = 10
+        shrunk_rate = (hits + k * 0.5) / (total + k)
+        return HitRate(total=total, hits=hits, rate=shrunk_rate)

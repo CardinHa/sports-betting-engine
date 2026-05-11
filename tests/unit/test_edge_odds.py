@@ -8,6 +8,7 @@ from sbx.edge.odds import (
     american_to_implied,
     decimal_to_american,
     decimal_to_implied,
+    devig_shin,
     devig_two_way,
 )
 
@@ -39,6 +40,26 @@ def test_devig_two_way_normalizes_to_one():
 def test_implied_in_unit_interval(a):
     p = american_to_implied(a)
     assert 0.0 < p < 1.0
+
+
+def test_devig_shin_normalizes_to_one():
+    ph, pa = devig_shin(american_to_implied(-150), american_to_implied(+130))
+    assert ph + pa == pytest.approx(1.0, abs=1e-9)
+    assert ph > pa
+
+
+def test_devig_shin_symmetric_matches_multiplicative():
+    # For symmetric -110/-110, Shin and multiplicative converge.
+    ph_s, pa_s = devig_shin(american_to_implied(-110), american_to_implied(-110))
+    ph_m, pa_m = devig_two_way(american_to_implied(-110), american_to_implied(-110))
+    assert ph_s == pytest.approx(ph_m, abs=0.005)
+
+
+def test_devig_shin_asymmetric_differs_from_multiplicative():
+    # On a heavily skewed line, Shin gives a different split than multiplicative.
+    ph_s, _ = devig_shin(american_to_implied(-250), american_to_implied(+200))
+    ph_m, _ = devig_two_way(american_to_implied(-250), american_to_implied(+200))
+    assert abs(ph_s - ph_m) > 0.005
 
 
 def test_decimal_to_implied_inverse():

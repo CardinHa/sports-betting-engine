@@ -35,4 +35,6 @@ def test_hit_rate_basic():
     rate = hit_rate_for_market("moneyline", "home")
     assert rate.total == 10
     assert rate.hits == 7
-    assert abs(rate.rate - 0.7) < 0.01
+    # Bayesian shrinkage with k=10 pseudo-count: (7 + 5) / (10 + 10) = 0.60
+    expected_shrunk = (7 + 10 * 0.5) / (10 + 10)
+    assert abs(rate.rate - expected_shrunk) < 1e-9

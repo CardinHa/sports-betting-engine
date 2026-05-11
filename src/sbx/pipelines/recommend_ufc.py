@@ -28,7 +28,7 @@ from sbx.data.db import session_scope
 from sbx.data.repo import delete_ungraded_recs_for_date, latest_odds_per_game, list_games_for_date
 from sbx.data.schema import Fighter, Recommendation
 from sbx.schemas import GameDTO, OddsQuoteDTO
-from sbx.edge.odds import american_to_decimal, american_to_implied, devig_two_way
+from sbx.edge.odds import american_to_decimal, american_to_implied, devig_shin
 from sbx.edge.value import ValueResult
 from sbx.features.ufc_matchup import matchup_features
 from sbx.bankroll import effective_bankroll
@@ -42,7 +42,7 @@ from sbx.risk.units import kelly_cap_for_price, suggest_units
 
 log = get_logger(__name__)
 
-_UFC_MODEL_VERSION = "ufc-v5-20260507"
+_UFC_MODEL_VERSION = "ufc-v6-20260511"
 
 
 @dataclass
@@ -128,14 +128,16 @@ def _build_rec(
     # model_agreement: high when model and market agree; capped to [0.5, 1.0]
     _model_agreement = float(max(0.5, min(1.0, 1.0 - abs(model_prob - fair_prob))))
 
+    _price_uw = price_uncertainty_width(price_american)
+    _market_reliability = min(0.90, 0.60 + (0.30 - _price_uw) * 1.5)
     ci = ConfidenceInput(
         calibration_score=calibration_score,
         model_agreement=_model_agreement,
-        uncertainty_width=price_uncertainty_width(price_american),
+        uncertainty_width=_price_uw,
         data_completeness=_data_completeness,
         data_freshness=0.90,
         historical_hit_rate=historical_hit_rate,
-        market_reliability=0.80,
+        market_reliability=_market_reliability,
     )
     conf = compute_confidence(ci)
     tier = tier_label(conf)
@@ -372,7 +374,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
 
             home_impl = american_to_implied(ml_home_q.price_american)
             away_impl = american_to_implied(ml_away_q.price_american)
-            fair_home, fair_away = devig_two_way(home_impl, away_impl)
+            fair_home, fair_away = devig_shin(home_impl, away_impl)
 
             # MoV prediction (used to enrich rationale and drive GtD picks)
             mov_probs: dict[str, float] | None = None
@@ -439,7 +441,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
                         p_finish = 1.0 - p_dec
                         over_impl = american_to_implied(tot_over_q.price_american)
                         under_impl = american_to_implied(tot_under_q.price_american)
-                        fair_over, fair_under = devig_two_way(over_impl, under_impl)
+                        fair_over, fair_under = devig_shin(over_impl, under_impl)
                         hr_gtd = hit_rate_for_market("goes_the_distance", "yes", sport="UFC", last_n=100)
                         hist_hr_gtd = hr_gtd.rate if hr_gtd.total >= 10 else 0.50
                         for side, mp, fp, q in [

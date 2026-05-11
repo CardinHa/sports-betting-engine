@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     # Kelly-cap multipliers by price bucket (apply to settings.kelly_fraction).
     kelly_cap_longshot_factor: float = 0.25
     kelly_cap_dog_factor: float = 0.50
+    kelly_cap_near_factor: float = 1.00       # no reduction for near-even prices
+    kelly_cap_heavy_fav_factor: float = 0.75  # heavy favs: deep drawdown risk on losses
 
     retrain_threshold_mlb: int = 200   # new graded MLB games before auto-retrain fires
     retrain_threshold_ufc: int = 50    # new graded UFC bouts before auto-retrain fires

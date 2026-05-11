@@ -1,6 +1,25 @@
 from __future__ import annotations
 
 from sbx.core.config import get_settings
+from sbx.edge.value import price_bucket
+
+
+def kelly_cap_for_price(price_american: int) -> float:
+    """Return the Kelly cap to use for a given price.
+
+    Plus-money picks face tighter caps because their estimation error is larger.
+    Heavy favorites are capped below full Kelly because a wrong call on a -250
+    side wipes out many units of small edge.
+    """
+    s = get_settings()
+    bucket = price_bucket(price_american)
+    if bucket == "longshot":
+        return s.kelly_fraction * s.kelly_cap_longshot_factor
+    if bucket == "dog":
+        return s.kelly_fraction * s.kelly_cap_dog_factor
+    if bucket == "heavy_fav":
+        return s.kelly_fraction * s.kelly_cap_heavy_fav_factor
+    return s.kelly_fraction * s.kelly_cap_near_factor
 
 
 def tier_units(tier: str, edge: float = 0.0) -> float:

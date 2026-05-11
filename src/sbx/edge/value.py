@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sbx.core.errors import SbxError
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Primitive math (kept stable for backward compat / unit tests)
@@ -13,8 +15,9 @@ def edge_pct(prob: float, decimal_odds: float) -> float:
     Prefer ``edge_vs_fair`` for any new gating logic — vigged edge over-credits
     plus-money picks because it includes the bookmaker's margin as "value".
     """
-    implied = 1.0 / decimal_odds if decimal_odds > 1.0 else 1.0
-    return prob - implied
+    if decimal_odds <= 1.0:
+        raise SbxError(f"decimal_odds must be > 1.0, got {decimal_odds}")
+    return prob - 1.0 / decimal_odds
 
 
 def edge_vs_fair(prob: float, fair_prob: float) -> float:
@@ -28,9 +31,9 @@ def expected_value(prob: float, decimal_odds: float, stake: float = 1.0) -> floa
 
 
 def kelly_fraction(prob: float, decimal_odds: float) -> float:
+    if decimal_odds <= 1.0:
+        raise SbxError(f"decimal_odds must be > 1.0, got {decimal_odds}")
     b = decimal_odds - 1.0
-    if b <= 0:
-        return 0.0
     f = (b * prob - (1.0 - prob)) / b
     return max(0.0, f)
 
@@ -154,6 +157,24 @@ def required_ev_for_price(
     return {"longshot": longshot, "dog": dog, "near": near, "heavy_fav": heavy_fav}[bucket]
 
 
+def model_underestimates_favorite(
+    prob: float,
+    fair_prob: float,
+    price_american: int,
+    *,
+    max_lag_ratio: float = 2.0,
+) -> bool:
+    """True when the model predicts much less than the market implies for a favorite.
+
+    Catches cases where a feature/data bug causes the model to drastically
+    underestimate a heavily-priced side. Only applied to negative prices
+    (favorites); plus-money sides are handled by ``excessive_disagreement``.
+    """
+    if price_american >= 0 or fair_prob <= 0 or prob <= 0:
+        return False
+    return fair_prob / prob > max_lag_ratio
+
+
 def excessive_disagreement(
     prob: float,
     fair_prob: float,
@@ -264,6 +285,11 @@ def disciplined_no_bet_reason(
         max_ratio_dog=max_ratio_dog,
     ):
         return "extreme_market_disagreement"
+
+    # 5b. Favorite sanity check — model predicts far less than market implies.
+    #     Likely a feature/data bug; the market has strong signal on heavy favs.
+    if model_underestimates_favorite(shrunk_prob, fair_prob, price_american):
+        return "model_far_below_market_fav"
 
     # 6. Price-tiered edge floor (vs fair, post-shrinkage).
     req_edge = required_edge_for_price(
