@@ -27,6 +27,7 @@ class LegCandidate:
     price_american: int
     tier: str
     confidence: float
+    fair_prob: float = 0.0  # de-vigged market probability; 0 = unknown (falls back to vigged)
 
 
 @dataclass
@@ -68,10 +69,15 @@ def _assemble(combo: tuple[LegCandidate, ...], template: ParlayTemplate, table: 
     raw_probs = [l.model_prob for l in legs]
     probs = [d * p + (1.0 - d) * 0.5 for p in raw_probs]
     leg_pairs = [(l.market, l.side) for l in legs]
+    # Use de-vigged fair_prob for an honest market baseline. Fall back to vigged
+    # implied (1/decimal) only when fair_prob was not populated (legacy rows).
     market_probs_indep = 1.0
     for l in legs:
-        dec = american_to_decimal(l.price_american)
-        market_probs_indep /= dec  # implied market prob = 1/decimal odds
+        if l.fair_prob > 0.0:
+            market_probs_indep *= l.fair_prob
+        else:
+            dec = american_to_decimal(l.price_american)
+            market_probs_indep *= 1.0 / dec
     joint = adjust_joint_probability(probs, leg_pairs, table)
     independence = 1.0
     for p in probs:

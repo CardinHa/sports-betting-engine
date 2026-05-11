@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 
 from sbx.data.db import session_scope
-from sbx.data.schema import ActualResult, Recommendation
-from sbx.evaluation.outcome import determine_outcome
+from sbx.data.schema import Recommendation
 
 
 @dataclass(frozen=True)
@@ -25,26 +24,21 @@ def hit_rate_for_market(
 ) -> HitRate:
     with session_scope() as s:
         stmt = (
-            select(Recommendation, ActualResult)
-            .join(ActualResult, Recommendation.game_id == ActualResult.game_id)
+            select(Recommendation)
             .where(Recommendation.sport == sport)
             .where(Recommendation.market == market)
             .where(Recommendation.side == side)
             .where(Recommendation.status == "settled")
+            # Only count recs with a definitive outcome — skip voids (shortened
+            # games, postponements) so they don't distort the hit rate.
+            .where(Recommendation.result.in_(["hit", "miss", "push"]))
         )
-        rows = list(s.execute(stmt))
+        rows = list(s.scalars(stmt))
         if last_n:
             rows = rows[-last_n:]
         if not rows:
             return HitRate(total=0, hits=0, rate=0.0)
-        hits = 0
-        for rec, res in rows:
-            outcome = determine_outcome(
-                rec.market, rec.side, rec.line,
-                res.home_score, res.away_score, res.status,
-            )
-            if outcome == "hit":
-                hits += 1
+        hits = sum(1 for r in rows if r.result == "hit")
         total = len(rows)
         # Bayesian shrinkage toward 0.5 with pseudo-count k=10 to reduce noise
         # when sample size is below ~50. At n=50 the shrinkage is only ~17%.

@@ -85,6 +85,53 @@ def test_no_duplicate_legsets_across_templates():
     assert parlays[0].template == "conservative"
 
 
+def test_market_joint_prob_uses_fair_prob_not_vigged():
+    """When fair_prob is set on LegCandidate, market_joint_prob should be the
+    product of fair probs, not the product of vigged implied probs (1/decimal).
+    For -150 the vigged implied is 1/1.667=0.60; a fair_prob of 0.55 differs."""
+    legs = [
+        LegCandidate(
+            recommendation_id=1, game_id=1, market="moneyline", side="home",
+            line=None, model_prob=0.62, price_american=-150, tier="High",
+            confidence=72, fair_prob=0.55,
+        ),
+        LegCandidate(
+            recommendation_id=2, game_id=2, market="moneyline", side="home",
+            line=None, model_prob=0.60, price_american=-140, tier="High",
+            confidence=70, fair_prob=0.53,
+        ),
+    ]
+    table = CorrelationTable(pairs={})
+    parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=table)
+    assert parlays
+    p = parlays[0]
+    expected_market_joint = 0.55 * 0.53
+    assert abs(p.market_joint_prob - expected_market_joint) < 1e-9
+
+
+def test_market_joint_prob_falls_back_to_vigged_when_fair_prob_zero():
+    """LegCandidates with fair_prob=0 fall back to vigged implied probability."""
+    from sbx.edge.odds import american_to_decimal
+    legs = [
+        LegCandidate(
+            recommendation_id=1, game_id=1, market="moneyline", side="home",
+            line=None, model_prob=0.62, price_american=-150, tier="High",
+            confidence=72, fair_prob=0.0,
+        ),
+        LegCandidate(
+            recommendation_id=2, game_id=2, market="moneyline", side="home",
+            line=None, model_prob=0.60, price_american=-140, tier="High",
+            confidence=70, fair_prob=0.0,
+        ),
+    ]
+    table = CorrelationTable(pairs={})
+    parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=table)
+    assert parlays
+    p = parlays[0]
+    expected = (1.0 / american_to_decimal(-150)) * (1.0 / american_to_decimal(-140))
+    assert abs(p.market_joint_prob - expected) < 1e-9
+
+
 def test_dedup_template_priority_first_wins():
     # If we pass balanced first, it wins instead of conservative for shared leg-sets.
     legs = [

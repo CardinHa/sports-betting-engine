@@ -44,8 +44,16 @@ def _negbinom_ou(mu: float, line: float, dispersion: float = 1.3) -> tuple[float
 
     MLB run totals are over-dispersed (variance > mean). NB with dispersion ~1.3
     fits empirically better than Poisson and widens the tails appropriately.
+    Falls back to Poisson when dispersion == 1.0 (NB shape parameter diverges).
     """
     safe_mu = max(mu, 1e-9)
+    if abs(dispersion - 1.0) < 1e-9:
+        # Poisson fallback: dispersion = 1 means variance == mean
+        p_under = sum(
+            exp(-safe_mu + k * _log(safe_mu) - lgamma(k + 1))
+            for k in range(int(line))
+        )
+        return (1.0 - p_under, p_under)
     r = safe_mu / (dispersion - 1.0)   # NB shape
     p = r / (r + safe_mu)              # NB success probability
     log_p = _log(p)
@@ -354,14 +362,16 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
             expected_total = float(total_preds[idx])
             game_key = g.ext_id or f"{g.home_team}_{g.away_team}"
 
-            # Data-completeness: fraction of feature values that are non-NaN and non-zero default
+            # Data-completeness: fraction of feature values that are non-NaN.
+            # 0.0 is a valid feature value (e.g. zero HRs, zero SBs) — only NaN
+            # indicates a genuinely missing input.
             _feat_vals = list(fs.features.values())
             if _feat_vals:
-                _non_default = sum(
+                _non_nan = sum(
                     1 for v in _feat_vals
-                    if not (isinstance(v, float) and (np.isnan(v) or v == 0.0))
+                    if not (isinstance(v, float) and np.isnan(v))
                 )
-                _data_completeness = _non_default / len(_feat_vals)
+                _data_completeness = _non_nan / len(_feat_vals)
             else:
                 _data_completeness = 0.80
 

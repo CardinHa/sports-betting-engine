@@ -61,6 +61,7 @@ def build_parlays_for_date(on_date: date) -> ParlayPipelineResult:
                 market=r.market, side=r.side, line=r.line,
                 model_prob=r.model_prob, price_american=r.price_american,
                 tier=r.tier, confidence=r.confidence,
+                fair_prob=r.market_prob or 0.0,
             )
             for r in recs
         ]

@@ -24,8 +24,8 @@ def test_hit_rate_basic():
                 edge=0.05, ev=0.05, kelly_fraction=0.10,
                 suggested_units=1.0, suggested_stake=10.0,
                 confidence=70, tier="High", risk_score=0.3,
-                status="settled", model_version="v1",
-                rationale_json={}, created_at_utc=now,
+                status="settled", result="hit" if i < 7 else "miss",
+                model_version="v1", rationale_json={}, created_at_utc=now,
             ))
             s.add(ActualResult(
                 game_id=g.id, home_score=5 if i < 7 else 2,
