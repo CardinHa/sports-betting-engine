@@ -191,7 +191,7 @@ def test_fetch_recent_returns_batters(monkeypatch):
     batters = [p for p in players if p.position == "B"]
     assert batters, "Expected batters in result"
     b = batters[0]
-    assert 0.0 < b.stats["woba_30d"] < 1.0
+    assert 0.0 < b.stats["obp_30d"] < 1.0
     assert b.stats["iso_30d"] >= 0.0
     assert 0.0 <= b.stats["k_pct_30d"] <= 1.0
 

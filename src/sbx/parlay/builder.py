@@ -5,6 +5,7 @@ from enum import Enum
 from itertools import combinations
 from typing import Iterable
 
+from sbx.core.config import get_settings
 from sbx.edge.odds import american_to_decimal
 from sbx.parlay.correlation import CorrelationTable, adjust_joint_probability
 
@@ -58,7 +59,14 @@ def _unique_games(combo: tuple[LegCandidate, ...]) -> bool:
 
 def _assemble(combo: tuple[LegCandidate, ...], template: ParlayTemplate, table: CorrelationTable) -> ParlayCandidate:
     legs = list(combo)
-    probs = [l.model_prob for l in legs]
+    s_cfg = get_settings()
+    d = s_cfg.parlay_leg_prob_discount
+    # Shrink each leg's prob toward 0.5 by (1-d) before joint calculation.
+    # Individual model probs can be miscalibrated at the few-percent level;
+    # that error compounds multiplicatively across legs, so we apply a small
+    # conservative discount to the joint-prob estimate only.
+    raw_probs = [l.model_prob for l in legs]
+    probs = [d * p + (1.0 - d) * 0.5 for p in raw_probs]
     leg_pairs = [(l.market, l.side) for l in legs]
     market_probs_indep = 1.0
     for l in legs:

@@ -39,6 +39,10 @@ def kelly_fraction(prob: float, decimal_odds: float) -> float:
 # Price bucketing — drives every disciplined threshold
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _lerp(t: float, v0: float, v1: float) -> float:
+    return v0 + (v1 - v0) * max(0.0, min(1.0, t))
+
+
 def price_bucket(price_american: int) -> str:
     """Categorize a price into one of: longshot | dog | near | heavy_fav.
 
@@ -67,21 +71,35 @@ def shrink_to_market(
     w_dog: float = 0.65,
     w_near: float = 0.80,
     w_heavy_fav: float = 0.75,
+    smooth_window: int = 25,
 ) -> float:
     """Return a blended probability ``w*model + (1-w)*fair`` where ``w``
     depends on the price bucket. The blend bakes in a market-efficiency prior:
     longshots get heaviest shrinkage because that's where the market is hardest
     to beat and where a model's point estimates have the widest error bars.
+
+    Weights are linearly interpolated in a ±smooth_window window around each
+    bucket boundary to avoid hard discontinuities from $1 line moves.
     """
-    bucket = price_bucket(price_american)
-    if bucket == "longshot":
-        w = w_longshot
-    elif bucket == "dog":
-        w = w_dog
-    elif bucket == "near":
-        w = w_near
+    p = price_american
+    # dog → longshot boundary at +300 (±window blend)
+    if abs(p - 300) < smooth_window:
+        t = (p - (300 - smooth_window)) / (2 * smooth_window)
+        w = _lerp(t, w_dog, w_longshot)
+    # near → heavy_fav boundary at -150 (±window blend)
+    elif abs(p + 150) < smooth_window:
+        t = (p - (-150 - smooth_window)) / (2 * smooth_window)
+        w = _lerp(t, w_near, w_heavy_fav)
     else:
-        w = w_heavy_fav
+        bucket = price_bucket(p)
+        if bucket == "longshot":
+            w = w_longshot
+        elif bucket == "dog":
+            w = w_dog
+        elif bucket == "near":
+            w = w_near
+        else:
+            w = w_heavy_fav
     w = max(0.0, min(1.0, w))
     return w * model_prob + (1.0 - w) * fair_prob
 
@@ -97,8 +115,21 @@ def required_edge_for_price(
     dog: float = 0.05,
     near: float = 0.025,
     heavy_fav: float = 0.025,
+    smooth_window: int = 25,
 ) -> float:
-    bucket = price_bucket(price_american)
+    """Minimum edge required, linearly interpolated near bucket boundaries.
+
+    Hard jumps at +175 (near→dog) and +300 (dog→longshot) are blended over a
+    ±smooth_window range to prevent $1 line moves from flipping gate decisions.
+    """
+    p = price_american
+    if abs(p - 175) < smooth_window:
+        t = (p - (175 - smooth_window)) / (2 * smooth_window)
+        return _lerp(t, near, dog)
+    if abs(p - 300) < smooth_window:
+        t = (p - (300 - smooth_window)) / (2 * smooth_window)
+        return _lerp(t, dog, longshot)
+    bucket = price_bucket(p)
     return {"longshot": longshot, "dog": dog, "near": near, "heavy_fav": heavy_fav}[bucket]
 
 
@@ -109,8 +140,17 @@ def required_ev_for_price(
     dog: float = 0.05,
     near: float = 0.0,
     heavy_fav: float = 0.0,
+    smooth_window: int = 25,
 ) -> float:
-    bucket = price_bucket(price_american)
+    """Minimum EV required, linearly interpolated near bucket boundaries."""
+    p = price_american
+    if abs(p - 175) < smooth_window:
+        t = (p - (175 - smooth_window)) / (2 * smooth_window)
+        return _lerp(t, near, dog)
+    if abs(p - 300) < smooth_window:
+        t = (p - (300 - smooth_window)) / (2 * smooth_window)
+        return _lerp(t, dog, longshot)
+    bucket = price_bucket(p)
     return {"longshot": longshot, "dog": dog, "near": near, "heavy_fav": heavy_fav}[bucket]
 
 
@@ -210,9 +250,11 @@ def disciplined_no_bet_reason(
     if shrunk_prob <= fair_prob:
         return "below_fair_after_shrinkage"
 
-    # 4. News veto on plus-money picks. We collected the headlines, we should use them.
-    if news_veto_dog and news_has_negative_flags and price_american > 0:
-        return "negative_news_on_dog"
+    # 4. News veto — negative news on the side we're betting is a red flag regardless
+    #    of which direction the price is. An injured favorite is just as bad as an
+    #    injured underdog.
+    if news_veto_dog and news_has_negative_flags:
+        return "negative_news_flagged"
 
     # 5. Market-disagreement cap. Above the cap, the model is hallucinating;
     #    do this BEFORE the edge check so the rejection reason is honest.

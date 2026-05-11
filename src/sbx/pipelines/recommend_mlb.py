@@ -97,7 +97,7 @@ def _build_rec(
     )
     conf = compute_confidence(ci)
     tier = tier_label(conf)
-    risk = compute_risk_score(edge=vr.edge, confidence=conf, tier=tier)
+    risk = compute_risk_score(edge=vr.edge, confidence=conf, tier=tier, edge_ref=s_cfg.risk_score_edge_ref)
     units = suggest_units(
         tier=tier, edge=vr.edge, kelly_fraction=vr.kelly,
         kelly_cap=kelly_cap_for_price(quote.price_american),

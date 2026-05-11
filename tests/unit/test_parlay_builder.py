@@ -38,14 +38,20 @@ def test_no_duplicate_game_in_one_parlay():
 
 
 def test_joint_prob_uses_correlation_table():
+    from sbx.core.config import get_settings
     legs = [
         _leg(1, "moneyline", "home", 0.60, -150, "High", 72),
         _leg(2, "total", "over", 0.55, -110, "High", 70),
     ]
-    # Zero correlation: joint = independence
+    # With zero correlation the joint prob equals the product of discounted leg probs.
+    # Each leg prob is shrunk: p_disc = discount * p + (1 - discount) * 0.5
+    d = get_settings().parlay_leg_prob_discount
+    p1 = d * 0.60 + (1.0 - d) * 0.5
+    p2 = d * 0.55 + (1.0 - d) * 0.5
+    expected = p1 * p2
     zero = CorrelationTable(pairs={})
     zero_parlay = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=zero)[0]
-    assert abs(zero_parlay.joint_prob - 0.60 * 0.55) < 1e-6
+    assert abs(zero_parlay.joint_prob - expected) < 1e-6
 
 
 def test_payout_is_product_of_decimal_prices():

@@ -5,7 +5,7 @@ from sbx.core.config import Settings
 def test_parlay_settings_defaults():
     s = Settings()
     assert s.parlay_unit_factor == 0.5
-    assert s.parlay_min_joint_ev == 0.10
+    assert s.parlay_min_joint_ev == 0.15
     assert s.parlay_max_pairwise_corr == 0.35
     assert s.parlay_min_joint_prob == 0.10
     assert s.parlay_max_model_market_gap == 0.30
