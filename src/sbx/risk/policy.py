@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from sbx.core.config import get_settings
-from sbx.edge.value import no_bet_reason
+from sbx.edge.value import disciplined_no_bet_reason, no_bet_reason
 
 
 def compute_risk_score(*, edge: float, confidence: float, tier: str) -> float:
@@ -29,12 +29,55 @@ def final_gate(
     tier: str,
     suggested_units: float,
     risk_score: float,
+    price_american: int = 0,
+    # Disciplined-mode params. Pass these to enable price-tiered checks,
+    # market-prior sanity, and news veto. When omitted, falls back to the
+    # legacy gate (kept for backward compat with tests).
+    shrunk_prob: float | None = None,
+    fair_prob: float | None = None,
+    news_has_negative_flags: bool = False,
 ) -> GateResult:
     s = get_settings()
-    reason = no_bet_reason(
-        edge=edge, ev=ev, confidence=confidence,
-        min_edge=s.min_edge, min_ev=s.min_ev, min_conf=s.min_confidence,
+
+    use_disciplined = (
+        s.disciplined_gate
+        and shrunk_prob is not None
+        and fair_prob is not None
     )
+
+    if use_disciplined:
+        reason = disciplined_no_bet_reason(
+            shrunk_prob=shrunk_prob,
+            fair_prob=fair_prob,
+            edge_fair=edge,  # caller is expected to pass edge-vs-fair when in disciplined mode
+            ev=ev,
+            confidence=confidence,
+            price_american=price_american,
+            min_conf=s.min_confidence,
+            edge_longshot=s.min_edge_longshot,
+            edge_dog=s.min_edge_dog,
+            edge_near=s.min_edge_near,
+            edge_heavy_fav=s.min_edge_heavy_fav,
+            ev_longshot=s.min_ev_longshot,
+            ev_dog=s.min_ev_dog,
+            ev_near=s.min_ev_near,
+            ev_heavy_fav=s.min_ev_heavy_fav,
+            max_ratio_longshot=s.max_prob_ratio_longshot,
+            max_ratio_dog=s.max_prob_ratio_dog,
+            max_underdog_price=s.max_underdog_price,
+            big_dog_min_edge=s.big_dog_min_edge,
+            news_has_negative_flags=news_has_negative_flags,
+            news_veto_dog=s.news_veto_dog,
+        )
+    else:
+        reason = no_bet_reason(
+            edge=edge, ev=ev, confidence=confidence,
+            min_edge=s.min_edge, min_ev=s.min_ev, min_conf=s.min_confidence,
+            price_american=price_american,
+            max_underdog_price=s.max_underdog_price,
+            big_dog_min_edge=s.big_dog_min_edge,
+        )
+
     if reason:
         return GateResult(approved=False, reason=reason)
     if tier == "Pass":

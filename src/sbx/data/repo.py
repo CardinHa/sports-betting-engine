@@ -3,9 +3,10 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from sbx.data.schema import ActualResult, Game, Odds, Parlay, ParlayLeg, Recommendation, Team
+from sbx.data.schema import ActualResult, Bout, BoutResult, BoutStats, Fighter, Game, Odds, Parlay, ParlayLeg, Recommendation, Team
 
 
 def upsert_team(session: Session, *, code: str, league: str, name: str, venue: str | None = None) -> Team:
@@ -39,18 +40,26 @@ def upsert_game(
     if ext_id:
         g = session.scalar(select(Game).where(Game.ext_id == ext_id))
     if g is None:
-        g = Game(
-            sport=sport,
-            ext_id=ext_id,
-            home_team=home_team,
-            away_team=away_team,
-            start_time_utc=start_time_utc,
-            status=status,
-            venue=venue,
-            source=source,
-            raw=raw,
-        )
-        session.add(g)
+        try:
+            # Savepoint so a duplicate ext_id (e.g. rescheduled doubleheader)
+            # only rolls back this one insert, not the whole transaction.
+            with session.begin_nested():
+                g = Game(
+                    sport=sport,
+                    ext_id=ext_id,
+                    home_team=home_team,
+                    away_team=away_team,
+                    start_time_utc=start_time_utc,
+                    status=status,
+                    venue=venue,
+                    source=source,
+                    raw=raw,
+                )
+                session.add(g)
+                session.flush()
+        except IntegrityError:
+            # Savepoint rolled back; g was expunged — fetch the existing row.
+            g = session.scalar(select(Game).where(Game.ext_id == ext_id))
     else:
         g.home_team = home_team
         g.away_team = away_team
@@ -58,7 +67,7 @@ def upsert_game(
         g.status = status
         g.venue = venue
         g.raw = raw
-    session.flush()
+        session.flush()
     return g
 
 
@@ -66,9 +75,31 @@ def get_game_by_ext_id(session: Session, ext_id: str) -> Game | None:
     return session.scalar(select(Game).where(Game.ext_id == ext_id))
 
 
+def get_game_by_teams_and_date(
+    session: Session,
+    *,
+    sport: str,
+    home_team: str,
+    away_team: str,
+    on_date: date,
+) -> Game | None:
+    start = datetime(on_date.year, on_date.month, on_date.day, tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    return session.scalar(
+        select(Game).where(
+            Game.sport == sport,
+            Game.home_team == home_team,
+            Game.away_team == away_team,
+            Game.start_time_utc >= start,
+            Game.start_time_utc < end,
+        )
+    )
+
+
 def list_games_for_date(session: Session, d: date, sport: str = "MLB") -> list[Game]:
     start = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
-    end = start + timedelta(days=1)
+    # UFC cards can run to 03:00 UTC the next day; extend the window by 36 hours
+    end = start + timedelta(hours=36 if sport == "UFC" else 24)
     return list(session.scalars(
         select(Game).where(Game.sport == sport, Game.start_time_utc >= start, Game.start_time_utc < end)
         .order_by(Game.start_time_utc)
@@ -146,12 +177,17 @@ def upsert_actual_result(
 ) -> ActualResult:
     existing = session.scalar(select(ActualResult).where(ActualResult.game_id == game_id))
     if existing is None:
-        ar = ActualResult(
-            game_id=game_id, home_score=home_score, away_score=away_score,
-            status=status, settled_at_utc=settled_at_utc, source=source,
-            innings_played=innings_played,
-        )
-        session.add(ar)
+        try:
+            with session.begin_nested():
+                ar = ActualResult(
+                    game_id=game_id, home_score=home_score, away_score=away_score,
+                    status=status, settled_at_utc=settled_at_utc, source=source,
+                    innings_played=innings_played,
+                )
+                session.add(ar)
+                session.flush()
+        except IntegrityError:
+            ar = session.scalar(select(ActualResult).where(ActualResult.game_id == game_id))
     else:
         existing.home_score = home_score
         existing.away_score = away_score
@@ -159,9 +195,148 @@ def upsert_actual_result(
         existing.settled_at_utc = settled_at_utc
         existing.source = source
         existing.innings_played = innings_played
+        session.flush()
         ar = existing
-    session.flush()
     return ar
+
+
+# ---------------------------------------------------------------------------
+# UFC repo helpers
+# ---------------------------------------------------------------------------
+
+def upsert_fighter(session: Session, *, ext_id: str, name: str, **kwargs) -> Fighter:
+    f = session.scalar(select(Fighter).where(Fighter.ext_id == ext_id))
+    if f is None:
+        try:
+            with session.begin_nested():
+                f = Fighter(ext_id=ext_id, name=name, **kwargs)
+                session.add(f)
+                session.flush()
+        except IntegrityError:
+            f = session.scalar(select(Fighter).where(Fighter.ext_id == ext_id))
+    else:
+        f.name = name
+        for k, v in kwargs.items():
+            if v is not None:
+                setattr(f, k, v)
+        session.flush()
+    return f
+
+
+def upsert_bout(
+    session: Session,
+    *,
+    ext_id: str,
+    event_name: str,
+    event_date: datetime,
+    fighter_a_id: int,
+    fighter_b_id: int,
+    weight_class: str | None = None,
+    scheduled_rounds: int = 3,
+    is_title_fight: int = 0,
+    status: str = "scheduled",
+    source: str = "ufcstats",
+) -> Bout:
+    b = session.scalar(select(Bout).where(Bout.ext_id == ext_id))
+    if b is None:
+        try:
+            with session.begin_nested():
+                b = Bout(
+                    ext_id=ext_id, event_name=event_name, event_date=event_date,
+                    fighter_a_id=fighter_a_id, fighter_b_id=fighter_b_id,
+                    weight_class=weight_class, scheduled_rounds=scheduled_rounds,
+                    is_title_fight=is_title_fight, status=status, source=source,
+                )
+                session.add(b)
+                session.flush()
+        except IntegrityError:
+            b = session.scalar(select(Bout).where(Bout.ext_id == ext_id))
+    else:
+        b.status = status
+        b.event_date = event_date
+        session.flush()
+    return b
+
+
+def upsert_bout_result(
+    session: Session,
+    *,
+    bout_id: int,
+    winner_id: int | None,
+    method: str | None,
+    end_round: int | None,
+    end_time: str | None,
+    source: str = "ufcstats",
+) -> BoutResult:
+    existing = session.scalar(select(BoutResult).where(BoutResult.bout_id == bout_id))
+    if existing is None:
+        try:
+            with session.begin_nested():
+                r = BoutResult(
+                    bout_id=bout_id, winner_id=winner_id, method=method,
+                    end_round=end_round, end_time=end_time, source=source,
+                )
+                session.add(r)
+                session.flush()
+        except IntegrityError:
+            r = session.scalar(select(BoutResult).where(BoutResult.bout_id == bout_id))
+    else:
+        existing.winner_id = winner_id
+        existing.method = method
+        existing.end_round = end_round
+        existing.end_time = end_time
+        session.flush()
+        r = existing
+    return r
+
+
+def upsert_bout_stats(
+    session: Session,
+    *,
+    bout_id: int,
+    fighter_id: int,
+    **kwargs,
+) -> BoutStats:
+    existing = session.scalar(
+        select(BoutStats).where(BoutStats.bout_id == bout_id, BoutStats.fighter_id == fighter_id)
+    )
+    if existing is None:
+        try:
+            with session.begin_nested():
+                bs = BoutStats(bout_id=bout_id, fighter_id=fighter_id, **kwargs)
+                session.add(bs)
+                session.flush()
+        except IntegrityError:
+            bs = session.scalar(
+                select(BoutStats).where(BoutStats.bout_id == bout_id, BoutStats.fighter_id == fighter_id)
+            )
+    else:
+        for k, v in kwargs.items():
+            setattr(existing, k, v)
+        session.flush()
+        bs = existing
+    return bs
+
+
+def get_fighter_by_ext_id(session: Session, ext_id: str) -> Fighter | None:
+    return session.scalar(select(Fighter).where(Fighter.ext_id == ext_id))
+
+
+def get_bout_by_ext_id(session: Session, ext_id: str) -> Bout | None:
+    return session.scalar(select(Bout).where(Bout.ext_id == ext_id))
+
+
+def list_fighter_bouts(session: Session, fighter_id: int, before: datetime) -> list[Bout]:
+    """Return all completed bouts for a fighter before a given datetime, newest first."""
+    return list(session.scalars(
+        select(Bout)
+        .where(
+            ((Bout.fighter_a_id == fighter_id) | (Bout.fighter_b_id == fighter_id)),
+            Bout.event_date < before,
+            Bout.status == "completed",
+        )
+        .order_by(Bout.event_date.desc())
+    ))
 
 
 def list_approved_recs_for_date(session: Session, on_date: date, sport: str = "MLB") -> list[Recommendation]:

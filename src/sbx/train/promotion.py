@@ -1,7 +1,8 @@
 """Promotion gate for LightGBM model artifacts.
 
 A model is promoted only if ALL three criteria pass:
-  1. Brier score on held-out test ≤ max_brier  (default 0.245, beat random 0.25)
+  1. Brier score on held-out test ≤ max_brier  (default 0.240; random baseline
+     for a balanced binary outcome is 0.25, so anything below that is signal)
   2. Reliability bins (count ≥ 20) satisfy |mean_obs - mean_pred| ≤ max_reliability_gap
   3. Predicted-prob std ≥ min_prob_std  (non-degenerate distribution)
 """
@@ -22,9 +23,9 @@ class PromotionResult:
 class PromotionGate:
     def __init__(
         self,
-        max_brier: float = 0.245,
+        max_brier: float = 0.240,
         max_reliability_gap: float = 0.10,
-        min_prob_std: float = 0.05,
+        min_prob_std: float = 0.07,
         n_reliability_bins: int = 10,
         min_bin_count: int = 20,
     ) -> None:

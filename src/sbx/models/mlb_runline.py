@@ -17,8 +17,16 @@ def derive_runline_prob(
     run_line: float = -1.5,
 ) -> float:
     lam_total = max(expected_total, 1.0)
-    lam_home = lam_total * home_win_prob
-    lam_away = lam_total * (1.0 - home_win_prob)
+    # Pythagorean exponent ≈ 1.83 for MLB; derive run share from win prob
+    # p_win ≈ lam_home^x / (lam_home^x + lam_away^x), solve for run ratio
+    # Simplified: use lam_home/lam_away ratio consistent with win_prob via Pythagorean
+    pyth_exp = 1.83
+    # ratio r = lam_home/lam_away satisfies: r^pyth_exp / (r^pyth_exp + 1) = home_win_prob
+    # Solve: r^pyth_exp = home_win_prob / (1 - home_win_prob)
+    win_ratio = max(home_win_prob, 0.001) / max(1 - home_win_prob, 0.001)
+    run_ratio = win_ratio ** (1.0 / pyth_exp)
+    lam_home = lam_total * run_ratio / (1.0 + run_ratio)
+    lam_away = lam_total - lam_home
     max_runs = 20
     prob = 0.0
     for h in range(max_runs + 1):

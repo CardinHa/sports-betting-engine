@@ -18,5 +18,8 @@ def context_features(game: GameDTO, weather: WeatherDTO | None) -> dict[str, flo
         feats["precip_prob"] = 0.0
         feats["humidity"] = 55.0
     h = game.start_time_utc.hour
-    feats["is_night"] = 1.0 if h >= 22 or h < 6 else 0.0
+    # Convert UTC hour to ET (UTC-4 during EDT, UTC-5 during EST).
+    # Use a fixed -4 offset (EDT covers the bulk of MLB season Apr-Oct).
+    et_hour = (h - 4) % 24
+    feats["is_night"] = 1.0 if et_hour >= 18 else 0.0
     return feats

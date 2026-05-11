@@ -47,6 +47,28 @@ def _ttl(as_of: date) -> float:
     return _TTL_HIST if (date.today() - as_of).days >= 2 else _TTL_LIVE
 
 
+def _hist_end_date(as_of: date) -> date:
+    """For historical backfill, round endDate down to the nearest past Saturday.
+
+    All games within the same calendar week share one cache entry per player,
+    cutting live API calls by ~7x.  Max leakage = 6 days of extra stats, which
+    is acceptable for training.  Live dates (within 7 days of today) use the
+    exact prior-day endDate to keep recommendations accurate.
+
+    Always clamped to at least the season start date so the API never receives
+    an endDate before startDate (which returns HTTP 400 for early-April games).
+    """
+    season = _season_of(as_of)
+    season_start = date(season, _SEASON_START_MONTH, _SEASON_START_DAY)
+    if (date.today() - as_of).days <= 7:
+        end = as_of - timedelta(days=1)
+    else:
+        # Saturday = weekday 5; roll back to the Saturday before as_of
+        days_back = (as_of.weekday() - 5) % 7
+        end = as_of - timedelta(days=days_back + 1)
+    return max(end, season_start)
+
+
 def _safe_float(v: Any, default: float) -> float:
     try:
         return float(str(v).replace(",", ""))
@@ -142,7 +164,7 @@ class MlbStatsApiPlayerStats:
                 "group": "pitching",
                 "season": season,
                 "startDate": f"{season}-03-20",
-                "endDate": (as_of - timedelta(days=1)).isoformat(),
+                "endDate": _hist_end_date(as_of).isoformat(),
                 "gameType": "R",
             },
             cache_dir=_CACHE_DIR,
@@ -170,7 +192,7 @@ class MlbStatsApiPlayerStats:
                 "group": "hitting",
                 "season": season,
                 "startDate": f"{season}-03-20",
-                "endDate": (as_of - timedelta(days=1)).isoformat(),
+                "endDate": _hist_end_date(as_of).isoformat(),
                 "gameType": "R",
             },
             cache_dir=_CACHE_DIR,
@@ -297,7 +319,7 @@ class MlbStatsApiPlayerStats:
                 position="B",
                 stat_date=stat_dt,
                 stats={
-                    "woba_30d": obp,        # OBP ≈ wOBA proxy (same scale, ~0.300–0.360)
+                    "obp_30d": obp,
                     "iso_30d": round(slg - avg, 4),
                     "k_pct_30d": round(so / ab, 4) if ab > 0 else 0.22,
                 },

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
 from sbx.core.logging import get_logger
@@ -16,7 +16,7 @@ _BASE = "https://api.the-odds-api.com/v4/sports"
 SPORT_CONFIGS: dict[str, dict] = {
     "MLB":    {"key": "baseball_mlb",            "markets": "h2h,spreads,totals", "spread_name": "runline"},
     "NBA":    {"key": "basketball_nba",          "markets": "h2h,spreads,totals", "spread_name": "spread"},
-    "UFC":    {"key": "mma_mixed_martial_arts",  "markets": "h2h",                "spread_name": "spread"},
+    "UFC":    {"key": "mma_mixed_martial_arts",  "markets": "h2h,totals",         "spread_name": "spread"},
     # Tennis is per-tournament; handled by TennisOddsApiProvider below.
 }
 
@@ -186,7 +186,30 @@ class OddsApiScheduleProvider:
             game = _parse_event_to_game(self.sport, event)
             if not game:
                 continue
-            if game.start_time_utc.date() != on_date:
+            # UFC main cards start ~10pm ET = 02-03 UTC the next day;
+            # allow next-day UTC times for the same local-date card.
+            if self.sport == "UFC":
+                if game.start_time_utc.date() not in (on_date, on_date + timedelta(days=1)):
+                    continue
+            else:
+                if game.start_time_utc.date() != on_date:
+                    continue
+            out.append(game)
+        return out
+
+    def fetch_upcoming_schedule(self, from_date: date, window_days: int = 7) -> list[GameDTO]:
+        """Return all events starting between from_date and from_date + window_days."""
+        if not self.api_key:
+            return []
+        events = _fetch_events(self.sport_key, self.api_key, self.markets)
+        cutoff = from_date + timedelta(days=window_days)
+        out: list[GameDTO] = []
+        for event in events:
+            game = _parse_event_to_game(self.sport, event)
+            if not game:
+                continue
+            gd = game.start_time_utc.date()
+            if gd < from_date or gd > cutoff:
                 continue
             out.append(game)
         return out

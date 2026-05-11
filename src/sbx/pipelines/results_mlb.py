@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from sbx.core.errors import ProviderError
 from sbx.core.logging import get_logger
 from sbx.data.db import migrate, session_scope
-from sbx.data.repo import get_game_by_ext_id, upsert_actual_result
+from sbx.data.repo import get_game_by_ext_id, get_game_by_teams_and_date, upsert_actual_result
 from sbx.providers.base import ResultsProvider, provider_registry
 
 log = get_logger(__name__)
@@ -35,6 +35,18 @@ def ingest_results_for_sport(sport: str, on_date: date) -> ResultsIngestResult:
     with session_scope() as s:
         for gr in game_results:
             game = get_game_by_ext_id(s, gr.ext_id)
+            if game is None and gr.home_team and gr.away_team:
+                game = get_game_by_teams_and_date(
+                    s,
+                    sport=sport,
+                    home_team=gr.home_team,
+                    away_team=gr.away_team,
+                    on_date=on_date,
+                )
+                if game is not None:
+                    log.info("results_fallback_match", ext_id=gr.ext_id, game_id=game.id)
+                    game.ext_id = gr.ext_id
+                    s.flush()
             if game is None:
                 result.games_not_found += 1
                 continue

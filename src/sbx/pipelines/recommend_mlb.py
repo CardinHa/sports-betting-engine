@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
+from math import exp, lgamma, log as _log
+from pathlib import Path
 
 import numpy as np
 from sqlalchemy import select
 
-from sbx.confidence import ConfidenceInput, compute_confidence, tier_label
+from sbx.confidence import ConfidenceInput, compute_confidence, price_uncertainty_width, tier_label
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
@@ -22,13 +25,29 @@ from sbx.features.pipeline import build_features
 from sbx.history import hit_rate_for_market
 from sbx.models.mlb_moneyline import MlbMoneylineModel
 from sbx.models.mlb_totals import MlbTotalsModel
+from sbx.models.mlb_runline import derive_runline_prob
+from sbx.models.registry import ModelNotFound, _MODELS_DIR, load_moneyline, load_totals
 from sbx.providers.base import OddsProvider, provider_registry
+from sbx.bankroll import effective_bankroll
+from sbx.risk.exposure import ExposureTracker
 from sbx.risk.policy import compute_risk_score, final_gate
-from sbx.risk.units import suggest_units
+from sbx.risk.units import kelly_cap_for_price, suggest_units
 from sbx.schemas import GameDTO, OddsQuoteDTO
 
 log = get_logger(__name__)
-_MODEL_VERSION = "wave1-baseline-v1"
+_MODEL_VERSION = "mlb-lgbm-v2"
+_WAVE1_VERSION = "wave1-baseline-v1"  # synthetic fallback (retired)
+
+
+def _poisson_ou(lam: float, line: float) -> tuple[float, float]:
+    safe_lam = max(lam, 1e-9)
+    p_under = sum(
+        exp(-safe_lam + k * _log(safe_lam) - lgamma(k + 1))
+        for k in range(int(line))
+    )
+    return (1.0 - p_under, p_under)
+
+
 
 
 def _build_rec(
@@ -42,39 +61,67 @@ def _build_rec(
     quote,
     expected_total: float,
     now: datetime,
+    model_version: str = _MODEL_VERSION,
+    current_bankroll: float | None = None,
+    calibration_score: float = 0.55,
+    data_completeness: float = 0.80,
 ) -> tuple[Recommendation, bool]:
     """Return (Recommendation, approved). Caller persists and tallies."""
     dec = american_to_decimal(quote.price_american)
-    vr = ValueResult.compute(model_prob, dec)
+    s_cfg = get_settings()
+
+    # Disciplined value: shrink toward the de-vigged market prior, edge vs fair.
+    vr = ValueResult.compute(
+        model_prob, dec,
+        fair_prob=fair_prob,
+        price_american=quote.price_american,
+        shrink=s_cfg.disciplined_gate,
+        w_longshot=s_cfg.prior_blend_w_longshot,
+        w_dog=s_cfg.prior_blend_w_dog,
+        w_near=s_cfg.prior_blend_w_near,
+        w_heavy_fav=s_cfg.prior_blend_w_heavy_fav,
+    )
 
     hr = hit_rate_for_market(market, side, last_n=50)
     ci = ConfidenceInput(
-        calibration_score=0.70,
+        calibration_score=calibration_score,
+        # TODO: model_agreement needs a real value (e.g. ensemble vote fraction)
         model_agreement=0.80,
-        uncertainty_width=0.12,
-        data_completeness=0.90,
+        uncertainty_width=price_uncertainty_width(quote.price_american),
+        data_completeness=data_completeness,
+        # TODO: data_freshness needs a real value (e.g. hours since last feature refresh)
         data_freshness=0.85,
         historical_hit_rate=hr.rate if hr.total > 0 else 0.50,
+        # TODO: market_reliability needs a real value (e.g. book count / liquidity score)
         market_reliability=0.80,
     )
     conf = compute_confidence(ci)
     tier = tier_label(conf)
     risk = compute_risk_score(edge=vr.edge, confidence=conf, tier=tier)
-    s_cfg = get_settings()
-    units = suggest_units(tier=tier, edge=vr.edge, kelly_fraction=vr.kelly)
+    units = suggest_units(
+        tier=tier, edge=vr.edge, kelly_fraction=vr.kelly,
+        kelly_cap=kelly_cap_for_price(quote.price_american),
+        bankroll=current_bankroll,
+    )
     stake = units * s_cfg.unit_size
 
     gate = final_gate(
         edge=vr.edge, ev=vr.ev, confidence=conf, tier=tier,
         suggested_units=units, risk_score=risk,
+        price_american=quote.price_american,
+        shrunk_prob=vr.prob,
+        fair_prob=fair_prob,
+        news_has_negative_flags=False,  # MLB has no news signal yet
     )
     status = "proposed" if gate.approved else "rejected"
 
     rationale = {
-        "model_prob": round(model_prob, 4),
+        "model_prob": round(model_prob, 4),         # raw model output
+        "shrunk_prob": round(vr.prob, 4),           # what we actually bet on
         "fair_prob": round(fair_prob, 4),
         "market_prob": round(american_to_implied(quote.price_american), 4),
-        "edge": round(vr.edge, 4),
+        "edge": round(vr.edge, 4),                  # edge vs fair, post-shrinkage
+        "raw_edge": round(vr.raw_edge, 4),          # edge vs fair, pre-shrinkage
         "ev": round(vr.ev, 4),
         "gate_reason": gate.reason,
         "hit_rate": {"total": hr.total, "hits": hr.hits, "rate": round(hr.rate, 3)} if hr.total > 0 else None,
@@ -84,12 +131,12 @@ def _build_rec(
     rec = Recommendation(
         game_id=game.id, sport="MLB", market=market, side=side, line=line,
         price_american=quote.price_american,
-        model_prob=round(model_prob, 6), market_prob=round(fair_prob, 6),
+        model_prob=round(vr.prob, 6), market_prob=round(fair_prob, 6),
         edge=round(vr.edge, 6), ev=round(vr.ev, 6),
         kelly_fraction=round(vr.kelly, 6),
         suggested_units=round(units, 2), suggested_stake=round(stake, 2),
         confidence=conf, tier=tier, risk_score=risk,
-        status=status, model_version=_MODEL_VERSION,
+        status=status, model_version=model_version,
         rationale_json=rationale, created_at_utc=now,
     )
     return rec, gate.approved
@@ -103,8 +150,16 @@ class RecommendResult:
     errors: list[str] = field(default_factory=list)
 
 
-def recommend_mlb_day(on_date: date) -> RecommendResult:
+def recommend_mlb_day(on_date: date, model_version: str | None = None) -> RecommendResult:
     result = RecommendResult()
+
+    # Dynamic Kelly: scale stakes to current realized bankroll with stop-loss
+    eff_br = effective_bankroll()
+    if eff_br == 0.0:
+        log.warning("mlb_bankroll_stop_loss_triggered")
+        return result
+
+    exposure = ExposureTracker()
 
     with session_scope() as s:
         games = list_games_for_date(s, on_date, sport="MLB")
@@ -112,8 +167,9 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
             log.info("no_games", date=on_date.isoformat())
             return result
 
+        mv = model_version or _MODEL_VERSION
         parlays_cleared, recs_cleared = delete_ungraded_recs_for_date(
-            s, on_date=on_date, sport="MLB", model_version=_MODEL_VERSION,
+            s, on_date=on_date, sport="MLB", model_version=mv,
         )
         if recs_cleared or parlays_cleared:
             log.info(
@@ -136,7 +192,7 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                 Recommendation.line,
             ).where(
                 Recommendation.game_id.in_([g.id for g in games]),
-                Recommendation.model_version == _MODEL_VERSION,
+                Recommendation.model_version == mv,
                 Recommendation.result.isnot(None),
             )
         ).all()
@@ -194,8 +250,26 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                     games_backfilled=backfilled,
                 )
 
-        ml_model = MlbMoneylineModel()
-        totals_model = MlbTotalsModel()
+        # Try to load LightGBM artifacts. Wave 1 falls back to synthetic path;
+        # wave 2+ refuses to run without a real artifact (better to abstain).
+        _lgbm_ml: dict | None = None
+        _lgbm_tot: dict | None = None
+        try:
+            _lgbm_ml = load_moneyline(mv)
+            _lgbm_tot = load_totals(mv)
+        except ModelNotFound:
+            if mv != _WAVE1_VERSION:
+                log.warning("lgbm_artifact_not_found_skipping", model_version=mv)
+                return result
+
+        # Data-driven calibration score from model artifact metadata
+        _meta_path = Path("models") / mv / "metadata.json"
+        _meta = json.loads(_meta_path.read_text()) if _meta_path.exists() else {}
+        _meta_brier = _meta.get("moneyline_metrics", {}).get("brier_score", None)
+        if _meta_brier is not None:
+            _cal_score = max(0.0, 1.0 - _meta_brier)
+        else:
+            _cal_score = 0.55  # default when artifact metadata is unavailable
 
         all_feats = []
         valid_games = []
@@ -210,47 +284,74 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
         if not all_feats:
             return result
 
-        ml_feature_names = ml_model.feature_names()
-        totals_feature_names = totals_model.feature_names()
+        if _lgbm_ml is not None:
+            def _build_lgbm_matrix(feats_list: list, artifact: dict) -> np.ndarray:
+                keys = artifact["feature_keys"]
+                meds = artifact["medians"]
+                X = np.zeros((len(feats_list), len(keys)), dtype=np.float32)
+                for i, fs in enumerate(feats_list):
+                    for j, k in enumerate(keys):
+                        v = fs.features.get(k, float("nan"))
+                        X[i, j] = float(meds.get(k, 0.0)) if (isinstance(v, float) and np.isnan(v)) else float(v)
+                return X
 
-        def build_X(feature_sets, names):
-            X = np.zeros((len(feature_sets), len(names)))
-            for i, fs in enumerate(feature_sets):
-                for j, fn in enumerate(names):
-                    X[i, j] = fs.features.get(fn, 0.0)
-            return X
+            X_ml = _build_lgbm_matrix(all_feats, _lgbm_ml)
+            X_tot = _build_lgbm_matrix(all_feats, _lgbm_tot)
+            raw_ml = np.asarray(_lgbm_ml["model"].predict(X_ml), dtype=np.float64)
+            ml_probs = np.clip(_lgbm_ml["calibrator"].predict(raw_ml), 0.05, 0.95)
+            total_preds = np.clip(
+                np.asarray(_lgbm_tot["model"].predict(X_tot), dtype=np.float64), 0.1, 30.0
+            )
+        else:
+            # Wave 1 synthetic fallback — removed once real training data exists.
+            ml_model = MlbMoneylineModel()
+            totals_model = MlbTotalsModel()
 
-        X_ml = build_X(all_feats, ml_feature_names)
-        X_tot = build_X(all_feats, totals_feature_names)
+            ml_feature_names = ml_model.feature_names()
+            totals_feature_names = totals_model.feature_names()
 
-        rng = np.random.default_rng(42)
-        n_synth = 300
-        X_synth_ml = rng.standard_normal((n_synth, len(ml_feature_names)))
-        # High-noise labels so LR learns near-zero weights → predict_proba ≈ 0.5.
-        # This keeps edge/EV values honest until a real trained model is loaded.
-        _signal = X_synth_ml[:, 0] + 0.3 * X_synth_ml[:, 1]
-        y_synth_ml = (_signal + rng.standard_normal(n_synth) * 4.0 > 0).astype(float)
-        ml_model.fit(X_synth_ml, y_synth_ml)
+            def build_X(feature_sets, names):
+                X = np.zeros((len(feature_sets), len(names)))
+                for i, fs in enumerate(feature_sets):
+                    for j, fn in enumerate(names):
+                        X[i, j] = fs.features.get(fn, 0.0)
+                return X
 
-        X_synth_tot = rng.standard_normal((n_synth, len(totals_feature_names)))
-        # Center on 8.7 — actual MLB baseline; tight variance so ridge intercept
-        # lands near true scoring rates when real features are sparse.
-        y_synth_tot = 8.7 + 0.4 * X_synth_tot[:, 0] + 0.3 * rng.standard_normal(n_synth)
-        totals_model.fit(X_synth_tot, y_synth_tot)
+            X_ml = build_X(all_feats, ml_feature_names)
+            X_tot = build_X(all_feats, totals_feature_names)
 
-        ml_probs = ml_model.predict_proba(X_ml)
-        total_preds = totals_model.predict_total(X_tot)
+            rng = np.random.default_rng(42)
+            n_synth = 300
+            X_synth_ml = rng.standard_normal((n_synth, len(ml_feature_names)))
+            _signal = X_synth_ml[:, 0] + 0.3 * X_synth_ml[:, 1]
+            y_synth_ml = (_signal + rng.standard_normal(n_synth) * 4.0 > 0).astype(float)
+            ml_model.fit(X_synth_ml, y_synth_ml)
 
-        # Placeholder constraint: until a real trained model is loaded, clamp
-        # probabilities to a realistic MLB range so synthetic training noise
-        # doesn't produce false edge signals. Wave 2 LightGBM removes this.
-        ml_probs = np.clip(ml_probs, 0.40, 0.62)
+            X_synth_tot = rng.standard_normal((n_synth, len(totals_feature_names)))
+            y_synth_tot = 8.7 + 0.4 * X_synth_tot[:, 0] + 0.3 * rng.standard_normal(n_synth)
+            totals_model.fit(X_synth_tot, y_synth_tot)
+
+            ml_probs = ml_model.predict_proba(X_ml)
+            total_preds = totals_model.predict_total(X_tot)
+            ml_probs = np.clip(ml_probs, 0.40, 0.62)
 
         for idx, ((g, g_dto), fs) in enumerate(zip(valid_games, all_feats)):
             result.total_evaluated += 1
             odds = odds_map.get(g_dto.ext_id or "", [])
             now = datetime.now(tz=timezone.utc)
             expected_total = float(total_preds[idx])
+            game_key = g.ext_id or f"{g.home_team}_{g.away_team}"
+
+            # Data-completeness: fraction of feature values that are non-NaN and non-zero default
+            _feat_vals = list(fs.features.values())
+            if _feat_vals:
+                _non_default = sum(
+                    1 for v in _feat_vals
+                    if not (isinstance(v, float) and (np.isnan(v) or v == 0.0))
+                )
+                _data_completeness = _non_default / len(_feat_vals)
+            else:
+                _data_completeness = 0.80
 
             # Moneyline home/away
             ml_home_q = next((o for o in odds if o.market == "moneyline" and o.side == "home"), None)
@@ -270,7 +371,16 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                         game=g, market="moneyline", side=side, line=None,
                         model_prob=mp, fair_prob=fp, quote=q,
                         expected_total=expected_total, now=now,
+                        model_version=mv, current_bankroll=eff_br,
+                        calibration_score=_cal_score,
+                        data_completeness=_data_completeness,
                     )
+                    if approved and not exposure.can_add_for_game(game_key, rec.suggested_units):
+                        rec.status = "rejected"
+                        rec.rationale_json = {**rec.rationale_json, "gate_reason": "exposure_cap"}
+                        approved = False
+                    if approved:
+                        exposure.add(game_key, rec.suggested_units)
                     s.add(rec)
                     if approved: result.approved += 1
                     else: result.rejected += 1
@@ -280,8 +390,7 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
             tot_under_q = next((o for o in odds if o.market == "total" and o.side == "under"), None)
             if tot_over_q and tot_under_q and tot_over_q.line is not None:
                 line = float(tot_over_q.line)
-                ou = totals_model.predict_over_under(X_tot[idx:idx+1], line)[0]
-                p_over, p_under = float(ou[0]), float(ou[1])
+                p_over, p_under = _poisson_ou(expected_total, line)
                 over_impl = american_to_implied(tot_over_q.price_american)
                 under_impl = american_to_implied(tot_under_q.price_american)
                 fair_over, fair_under = devig_two_way(over_impl, under_impl)
@@ -295,7 +404,56 @@ def recommend_mlb_day(on_date: date) -> RecommendResult:
                         game=g, market="total", side=side, line=line,
                         model_prob=mp, fair_prob=fp, quote=q,
                         expected_total=expected_total, now=now,
+                        model_version=mv, current_bankroll=eff_br,
+                        calibration_score=_cal_score,
+                        data_completeness=_data_completeness,
                     )
+                    if approved and not exposure.can_add_for_game(game_key, rec.suggested_units):
+                        rec.status = "rejected"
+                        rec.rationale_json = {**rec.rationale_json, "gate_reason": "exposure_cap"}
+                        approved = False
+                    if approved:
+                        exposure.add(game_key, rec.suggested_units)
+                    s.add(rec)
+                    if approved: result.approved += 1
+                    else: result.rejected += 1
+
+            # Run-line (-1.5 home / +1.5 away)
+            rl_home_q = next((o for o in odds if o.market == "runline" and o.side == "home"), None)
+            rl_away_q = next((o for o in odds if o.market == "runline" and o.side == "away"), None)
+            if rl_home_q and rl_away_q and ml_home_q and ml_away_q:
+                home_prob = float(ml_probs[idx])
+                rl_line_val = float(rl_home_q.line) if rl_home_q.line is not None else -1.5
+                rl_home_prob = derive_runline_prob(
+                    expected_total=expected_total,
+                    home_win_prob=home_prob,
+                    run_line=rl_line_val,
+                )
+                rl_away_prob = 1.0 - rl_home_prob
+                rl_home_impl = american_to_implied(rl_home_q.price_american)
+                rl_away_impl = american_to_implied(rl_away_q.price_american)
+                fair_rl_home, fair_rl_away = devig_two_way(rl_home_impl, rl_away_impl)
+                rl_line = rl_line_val
+                for side, mp, fp, q in [
+                    ("home", rl_home_prob, fair_rl_home, rl_home_q),
+                    ("away", rl_away_prob, fair_rl_away, rl_away_q),
+                ]:
+                    if (g.id, "runline", side, rl_line) in graded_combos:
+                        continue
+                    rec, approved = _build_rec(
+                        game=g, market="runline", side=side, line=rl_line,
+                        model_prob=mp, fair_prob=fp, quote=q,
+                        expected_total=expected_total, now=now,
+                        model_version=mv, current_bankroll=eff_br,
+                        calibration_score=_cal_score,
+                        data_completeness=_data_completeness,
+                    )
+                    if approved and not exposure.can_add_for_game(game_key, rec.suggested_units):
+                        rec.status = "rejected"
+                        rec.rationale_json = {**rec.rationale_json, "gate_reason": "exposure_cap"}
+                        approved = False
+                    if approved:
+                        exposure.add(game_key, rec.suggested_units)
                     s.add(rec)
                     if approved: result.approved += 1
                     else: result.rejected += 1

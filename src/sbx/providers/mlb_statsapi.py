@@ -44,6 +44,8 @@ class MlbStatsApiResultsProvider:
         for day in data.get("dates", []):
             for g in day.get("games", []):
                 detailed = g.get("status", {}).get("detailedState", "")
+                home_abbr = g.get("teams", {}).get("home", {}).get("team", {}).get("abbreviation")
+                away_abbr = g.get("teams", {}).get("away", {}).get("team", {}).get("abbreviation")
                 if detailed == "Postponed":
                     out.append(GameResultDTO(
                         ext_id=f"MLB-{g['gamePk']}",
@@ -51,6 +53,8 @@ class MlbStatsApiResultsProvider:
                         away_score=0,
                         status="postponed",
                         source="mlb_statsapi",
+                        home_team=home_abbr,
+                        away_team=away_abbr,
                     ))
                     continue
                 if g.get("status", {}).get("abstractGameState") != "Final":
@@ -79,5 +83,7 @@ class MlbStatsApiResultsProvider:
                     status="final",
                     source="mlb_statsapi",
                     innings_played=innings_played,
+                    home_team=home_abbr,
+                    away_team=away_abbr,
                 ))
         return out
