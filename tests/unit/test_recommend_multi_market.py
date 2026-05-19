@@ -24,3 +24,51 @@ def test_recommend_emits_ml_both_sides_and_totals(tmp_path, monkeypatch):
         assert ("moneyline", "away") in markets
         assert ("total", "over") in markets
         assert ("total", "under") in markets
+
+
+def test_at_most_one_approved_rec_per_game(tmp_path, monkeypatch):
+    """No game should have more than one proposed rec."""
+    monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path / 't.db'}")
+    monkeypatch.setenv("SBX_USE_MOCKS", "1")
+    reset_engine_for_tests()
+    migrate()
+    register_default_providers()
+
+    d = date(2026, 4, 17)
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        proposed = s.query(Recommendation).filter_by(status="proposed").all()
+        game_ids = [r.game_id for r in proposed]
+        assert len(game_ids) == len(set(game_ids)), (
+            f"Multiple proposed recs for same game: {game_ids}"
+        )
+
+
+def test_dedup_keeps_highest_edge_pick(tmp_path, monkeypatch):
+    """When two picks from the same game are both approved, the higher-edge one is stored."""
+    monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path / 't.db'}")
+    monkeypatch.setenv("SBX_USE_MOCKS", "1")
+    reset_engine_for_tests()
+    migrate()
+    register_default_providers()
+
+    d = date(2026, 4, 17)
+    ingest_mlb_day(d)
+    recommend_mlb_day(d)
+
+    with session_scope() as s:
+        proposed = s.query(Recommendation).filter_by(status="proposed").all()
+        rejected = s.query(Recommendation).filter_by(status="rejected").all()
+
+    rejected_by_game: dict[int, list] = {}
+    for r in rejected:
+        rejected_by_game.setdefault(r.game_id, []).append(r.edge)
+
+    for p in proposed:
+        competing_edges = rejected_by_game.get(p.game_id, [])
+        for competing_edge in competing_edges:
+            assert p.edge >= competing_edge, (
+                f"game {p.game_id}: proposed edge {p.edge} < rejected edge {competing_edge}"
+            )

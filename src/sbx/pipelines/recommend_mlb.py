@@ -7,7 +7,7 @@ from math import exp, lgamma, log as _log
 from pathlib import Path
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from sbx.confidence import ConfidenceInput, compute_confidence, price_uncertainty_width, tier_label
 from sbx.core.config import get_settings
@@ -18,7 +18,7 @@ from sbx.data.repo import (
     latest_odds_per_game,
     list_games_for_date,
 )
-from sbx.data.schema import Recommendation
+from sbx.data.schema import Feature, Recommendation
 from sbx.edge.odds import american_to_decimal, american_to_implied, devig_shin
 from sbx.edge.value import ValueResult
 from sbx.features.pipeline import build_features
@@ -51,7 +51,7 @@ def _negbinom_ou(mu: float, line: float, dispersion: float = 1.3) -> tuple[float
         # Poisson fallback: dispersion = 1 means variance == mean
         p_under = sum(
             exp(-safe_mu + k * _log(safe_mu) - lgamma(k + 1))
-            for k in range(int(line))
+            for k in range(int(line) + 1)
         )
         return (1.0 - p_under, p_under)
     r = safe_mu / (dispersion - 1.0)   # NB shape
@@ -60,7 +60,7 @@ def _negbinom_ou(mu: float, line: float, dispersion: float = 1.3) -> tuple[float
     log_1mp = _log(max(1.0 - p, 1e-300))
     log_r_lgamma = lgamma(r)
     p_under = 0.0
-    for k in range(int(line)):
+    for k in range(int(line) + 1):
         log_pmf = lgamma(k + r) - log_r_lgamma - lgamma(k + 1) + r * log_p + k * log_1mp
         p_under += exp(log_pmf)
     return (1.0 - p_under, p_under)
@@ -304,6 +304,23 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         if not all_feats:
             return result
 
+        # Persist features so BREW CREW loader (and future tooling) can read them
+        # from the Feature table without requiring a separate backfill run.
+        _now_feat = datetime.now(tz=timezone.utc)
+        for (g_feat, _), fs in zip(valid_games, all_feats):
+            if not fs.features:
+                continue
+            s.execute(delete(Feature).where(Feature.game_id == g_feat.id))
+            for key, val in fs.features.items():
+                if isinstance(val, float) and (val != val):  # skip NaN
+                    continue
+                s.add(Feature(
+                    game_id=g_feat.id,
+                    feature_key=key,
+                    feature_value=float(val),
+                    computed_at_utc=_now_feat,
+                ))
+
         if _lgbm_ml is not None:
             def _build_lgbm_matrix(feats_list: list, artifact: dict) -> np.ndarray:
                 keys = artifact["feature_keys"]
@@ -375,6 +392,9 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
             else:
                 _data_completeness = 0.80
 
+            # Collect all recs for this game; flush at the end (dedup step).
+            game_all: list[tuple[Recommendation, bool]] = []  # (rec, gate_approved)
+
             # Moneyline home/away
             ml_home_q = next((o for o in odds if o.market == "moneyline" and o.side == "home"), None)
             ml_away_q = next((o for o in odds if o.market == "moneyline" and o.side == "away"), None)
@@ -401,11 +421,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         rec.status = "rejected"
                         rec.rationale_json = {**rec.rationale_json, "gate_reason": "exposure_cap"}
                         approved = False
-                    if approved:
-                        exposure.add(game_key, rec.suggested_units)
-                    s.add(rec)
-                    if approved: result.approved += 1
-                    else: result.rejected += 1
+                    game_all.append((rec, approved))
 
             # Totals over/under — pick a line from available odds
             tot_over_q = next((o for o in odds if o.market == "total" and o.side == "over"), None)
@@ -434,11 +450,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         rec.status = "rejected"
                         rec.rationale_json = {**rec.rationale_json, "gate_reason": "exposure_cap"}
                         approved = False
-                    if approved:
-                        exposure.add(game_key, rec.suggested_units)
-                    s.add(rec)
-                    if approved: result.approved += 1
-                    else: result.rejected += 1
+                    game_all.append((rec, approved))
 
             # Run-line (-1.5 home / +1.5 away)
             rl_home_q = next((o for o in odds if o.market == "runline" and o.side == "home"), None)
@@ -474,11 +486,40 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         rec.status = "rejected"
                         rec.rationale_json = {**rec.rationale_json, "gate_reason": "exposure_cap"}
                         approved = False
-                    if approved:
-                        exposure.add(game_key, rec.suggested_units)
-                    s.add(rec)
-                    if approved: result.approved += 1
-                    else: result.rejected += 1
+                    game_all.append((rec, approved))
+
+            # Persist at most one approved pick per game (highest edge wins).
+            # The highest-edge rec overall determines the winner; only propose it
+            # if it is also gate-approved. This guarantees no rejected rec ever
+            # has a higher edge than the proposed rec for the same game.
+            if game_all:
+                best_rec, best_approved = max(game_all, key=lambda t: t[0].edge)
+                game_approved = [(r, a) for r, a in game_all if a]
+                if best_approved:
+                    winner = best_rec
+                    if len(game_approved) > 1:
+                        winner.rationale_json = {
+                            **winner.rationale_json,
+                            "same_game_dedup_winner": True,
+                        }
+                    for rec, approved in game_all:
+                        if rec is not winner:
+                            s.add(rec)
+                            result.rejected += 1
+                        else:
+                            s.add(winner)
+                            exposure.add(game_key, winner.suggested_units)
+                            result.approved += 1
+                else:
+                    for rec, _ in game_all:
+                        rec.status = "rejected"
+                        if not rec.rationale_json.get("gate_reason"):
+                            rec.rationale_json = {
+                                **rec.rationale_json,
+                                "gate_reason": "higher_edge_rec_blocked",
+                            }
+                        s.add(rec)
+                        result.rejected += 1
 
     log.info("recommend_complete", evaluated=result.total_evaluated,
              approved=result.approved, rejected=result.rejected)
