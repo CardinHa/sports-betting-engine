@@ -45,3 +45,36 @@ def test_final_gate_rejects_pass_tier():
         suggested_units=0.0, risk_score=0.8,
     )
     assert result.approved is False
+
+
+def test_final_gate_rejects_overconfident_band_low_boundary():
+    """shrunk_prob=0.60 is inside the band — must reject."""
+    result = final_gate(
+        edge=0.08, ev=0.05, confidence=75, tier="High",
+        suggested_units=1.5, risk_score=0.15,
+        shrunk_prob=0.60, fair_prob=0.52,
+    )
+    assert result.approved is False
+    assert result.reason == "overconfident_band"
+
+
+def test_final_gate_rejects_overconfident_band_mid():
+    """shrunk_prob=0.65 is inside the band — must reject."""
+    result = final_gate(
+        edge=0.08, ev=0.05, confidence=75, tier="High",
+        suggested_units=1.5, risk_score=0.15,
+        shrunk_prob=0.65, fair_prob=0.57,
+    )
+    assert result.approved is False
+    assert result.reason == "overconfident_band"
+
+
+def test_final_gate_approves_at_band_boundaries():
+    """shrunk_prob=0.59 and 0.70 are outside the band — must pass."""
+    for prob in (0.59, 0.70):
+        result = final_gate(
+            edge=0.08, ev=0.05, confidence=75, tier="High",
+            suggested_units=1.5, risk_score=0.15,
+            shrunk_prob=prob, fair_prob=prob - 0.08,
+        )
+        assert result.approved is True, f"expected approval at shrunk_prob={prob}"

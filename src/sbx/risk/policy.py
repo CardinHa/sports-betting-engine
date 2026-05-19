@@ -89,6 +89,8 @@ def final_gate(
 
     if reason:
         return GateResult(approved=False, reason=reason)
+    if shrunk_prob is not None and 0.60 <= shrunk_prob < 0.70:
+        return GateResult(approved=False, reason="overconfident_band")
     if tier == "Pass":
         return GateResult(approved=False, reason="pass_tier")
     if suggested_units <= 0:
