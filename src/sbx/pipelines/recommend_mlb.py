@@ -504,6 +504,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         }
                     for rec, approved in game_all:
                         if rec is not winner:
+                            rec.status = "rejected"
                             s.add(rec)
                             result.rejected += 1
                         else:
