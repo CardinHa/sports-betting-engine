@@ -31,19 +31,29 @@ class CalibrationBin:
 
 
 def brier_score(recs: list[dict]) -> float:
-    if not recs:
+    # Only decisive outcomes (hit/miss) are scoreable — a push or void isn't a
+    # wrong prediction, so counting it as an implicit "miss" (outcome=0.0)
+    # would bias the score against otherwise-correct picks that happened to
+    # push.
+    scoreable = [r for r in recs if r.get("result") in ("hit", "miss")]
+    if not scoreable:
         return 0.0
     total = 0.0
-    for r in recs:
+    for r in scoreable:
         outcome = 1.0 if r["result"] == "hit" else 0.0
         total += (r["model_prob"] - outcome) ** 2
-    return total / len(recs)
+    return total / len(scoreable)
 
 
 def hit_rate_breakdown(recs: list[dict], group_by: str) -> list[HitRateRow]:
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in recs:
         if r.get("status") not in ("settled",):
+            continue
+        # Pushes/voids are neither a hit nor a miss — excluding them keeps
+        # the denominator to decisive bets only, instead of silently
+        # counting them as losses.
+        if r.get("result") not in ("hit", "miss"):
             continue
         if group_by == "market":
             key = r["market"]

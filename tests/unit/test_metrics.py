@@ -106,6 +106,35 @@ def test_roi_tiered_push_returns_stake():
     assert r.roi_pct == pytest.approx(0.0)
 
 
+def test_brier_score_excludes_push_and_void():
+    # A push/void is not a wrong prediction — it must not be scored as a miss.
+    recs_no_push = [
+        {"model_prob": 0.70, "result": "hit", "status": "settled"},
+        {"model_prob": 0.60, "result": "miss", "status": "settled"},
+    ]
+    recs_with_push = recs_no_push + [
+        {"model_prob": 0.90, "result": "push", "status": "settled"},
+        {"model_prob": 0.10, "result": "void", "status": "settled"},
+    ]
+    assert brier_score(recs_with_push) == pytest.approx(brier_score(recs_no_push))
+
+
+def test_hit_rate_breakdown_excludes_push_and_void():
+    recs = [
+        {"result": "hit", "market": "total", "tier": "High", "status": "settled"},
+        {"result": "miss", "market": "total", "tier": "High", "status": "settled"},
+        {"result": "push", "market": "total", "tier": "High", "status": "settled"},
+        {"result": "void", "market": "total", "tier": "High", "status": "settled"},
+    ]
+    rows = hit_rate_breakdown(recs, "market")
+    by_name = {r.group: r for r in rows}
+    # Denominator must be 2 (hit + miss), not 4 (would silently count the
+    # push/void as losses and understate the hit rate).
+    assert by_name["total"].total == 2
+    assert by_name["total"].hits == 1
+    assert by_name["total"].rate == pytest.approx(0.5)
+
+
 def test_reliability_curve_bins():
     recs = _make_recs()
     bins = reliability_curve(recs, n_bins=5)
