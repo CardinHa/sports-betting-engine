@@ -1,6 +1,6 @@
 import pytest
 
-from sbx.confidence import ConfidenceInput, compute_confidence, tier_label
+from sbx.confidence import ConfidenceInput, compute_confidence, price_uncertainty_width, tier_label
 
 
 def test_compute_confidence_range():
@@ -39,3 +39,25 @@ def test_high_confidence_beats_low():
         data_completeness=0.5, data_freshness=0.5, historical_hit_rate=0.45, market_reliability=0.50,
     ))
     assert high > low
+
+
+def test_price_uncertainty_width_bounds():
+    for price in (-10000, -250, -110, +100, +200, +900, +10000):
+        w = price_uncertainty_width(price)
+        assert 0.0 <= w <= 0.40
+
+
+def test_price_uncertainty_width_widest_for_longshots():
+    # Bigger underdog prices (higher absolute value, longer odds) should
+    # widen uncertainty; heavy favorites should narrow it.
+    w_heavy_favorite = price_uncertainty_width(-1000)
+    w_pickem = price_uncertainty_width(+100)
+    w_underdog = price_uncertainty_width(+300)
+    w_longshot = price_uncertainty_width(+900)
+    assert w_heavy_favorite < w_pickem < w_underdog < w_longshot
+
+
+def test_price_uncertainty_width_monotonic_in_underdog_price():
+    prices = [100, 150, 200, 300, 500, 700, 900, 1500]
+    widths = [price_uncertainty_width(p) for p in prices]
+    assert widths == sorted(widths)

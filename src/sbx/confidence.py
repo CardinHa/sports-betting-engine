@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from sbx.core.config import get_settings
+from sbx.edge.odds import american_to_implied
 
 _WEIGHTS = {
     "calibration": 0.20,
@@ -38,6 +39,32 @@ def compute_confidence(inp: ConfidenceInput) -> float:
         + _WEIGHTS["market_reliability"] * inp.market_reliability
     )
     return round(min(max(raw * 100, 0), 100), 1)
+
+
+def price_uncertainty_width(price_american: int) -> float:
+    """Map an American odds price to a market-uncertainty width in [0, 0.40].
+
+    NOTE: This function was reconstructed from its call-site contracts in
+    ``sbx.pipelines.recommend_mlb`` and ``sbx.pipelines.recommend_ufc`` (the
+    original implementation was lost). Both callers do::
+
+        _price_uw = price_uncertainty_width(quote.price_american)
+        _market_reliability = min(0.90, 0.60 + (0.30 - _price_uw) * 1.5)
+
+    which implies: the result must be bounded to [0, 0.40], and market
+    reliability should fall as the width grows — i.e. width should be
+    *widest* for longshots (heavily-underdog prices, sparser/thinner
+    markets, less reliable devigged probabilities) and *narrowest* for
+    near-even or heavily-favored prices (deep, liquid, well-priced markets).
+    ``uncertainty_width`` on ``ConfidenceInput`` is fed the same value and is
+    likewise scaled against a 0.40 ceiling (see ``compute_confidence``).
+
+    We derive the width from the price's implied probability: width grows
+    linearly as implied probability falls, from ~0 for a near-certain
+    favorite up to 0.40 for a near-impossible longshot.
+    """
+    implied = american_to_implied(price_american)
+    return round(max(0.0, min(0.40, 0.40 * (1.0 - implied))), 4)
 
 
 def tier_label(confidence: float) -> str:
