@@ -5,6 +5,22 @@ from sbx.cli.app import app
 runner = CliRunner()
 
 
+def test_import_sbx_cli_app_succeeds():
+    # Regression guard: sbx.cli.app imports sbx.pipelines.recommend_mlb /
+    # recommend_ufc and sbx.train.walk_forward at module scope, so a missing
+    # symbol in any of those modules breaks *every* CLI invocation at import
+    # time. Run the import in a fresh subprocess so this is a true "cold
+    # start" check, independent of what's already cached in sys.modules.
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "-c", "import sbx.cli.app"],
+        capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
 def test_cli_doctor():
     result = runner.invoke(app, ["doctor"])
     assert result.exit_code == 0
