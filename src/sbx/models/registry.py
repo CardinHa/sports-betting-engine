@@ -14,7 +14,14 @@ from sbx.core.logging import get_logger
 
 log = get_logger(__name__)
 
-_MODELS_DIR = Path("models")
+# Anchored to the repo root (parents[3] from src/sbx/models/registry.py),
+# not the process cwd — a cwd-relative Path("models") silently resolves to
+# nothing (ModelNotFound) whenever the process is launched from a different
+# working directory (e.g. a cron job, a different shell, or during tests).
+# Shared by sbx.train.walk_forward, sbx.evaluation.retrain_trigger,
+# sbx.pipelines.recommend_mlb, and sbx.pipelines.recommend_ufc so there is a
+# single source of truth for where model artifacts live on disk.
+_MODELS_DIR = Path(__file__).resolve().parents[3] / "models"
 
 
 class ModelNotFound(FileNotFoundError):
