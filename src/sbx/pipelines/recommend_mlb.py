@@ -4,7 +4,6 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from math import exp, lgamma, log as _log
-from pathlib import Path
 
 import numpy as np
 from sqlalchemy import delete, select
@@ -22,7 +21,7 @@ from sbx.data.schema import Feature, Recommendation
 from sbx.edge.odds import american_to_decimal, american_to_implied, devig_shin
 from sbx.edge.value import ValueResult
 from sbx.features.pipeline import build_features
-from sbx.history import hit_rate_for_market
+from sbx.history import HitRate, hit_rate_for_market
 from sbx.models.mlb_moneyline import MlbMoneylineModel
 from sbx.models.mlb_totals import MlbTotalsModel
 from sbx.models.mlb_runline import derive_runline_prob
@@ -45,25 +44,44 @@ def _negbinom_ou(mu: float, line: float, dispersion: float = 1.3) -> tuple[float
     MLB run totals are over-dispersed (variance > mean). NB with dispersion ~1.3
     fits empirically better than Poisson and widens the tails appropriately.
     Falls back to Poisson when dispersion == 1.0 (NB shape parameter diverges).
+
+    For an integer total line (e.g. 9.0), run totals are integer-valued so
+    P(total == line) is a real push, not a win for either side. We exclude
+    that push mass and renormalize so the returned (p_over, p_under) still
+    sum to 1.0 — otherwise p_under would silently absorb the push
+    probability, biasing under-side edges upward. Half-integer lines (e.g.
+    8.5, the common case) can't push, so they're returned unchanged.
     """
     safe_mu = max(mu, 1e-9)
+    is_integer_line = abs(line - round(line)) < 1e-9
+
     if abs(dispersion - 1.0) < 1e-9:
         # Poisson fallback: dispersion = 1 means variance == mean
-        p_under = sum(
-            exp(-safe_mu + k * _log(safe_mu) - lgamma(k + 1))
-            for k in range(int(line) + 1)
-        )
-        return (1.0 - p_under, p_under)
-    r = safe_mu / (dispersion - 1.0)   # NB shape
-    p = r / (r + safe_mu)              # NB success probability
-    log_p = _log(p)
-    log_1mp = _log(max(1.0 - p, 1e-300))
-    log_r_lgamma = lgamma(r)
-    p_under = 0.0
-    for k in range(int(line) + 1):
-        log_pmf = lgamma(k + r) - log_r_lgamma - lgamma(k + 1) + r * log_p + k * log_1mp
-        p_under += exp(log_pmf)
-    return (1.0 - p_under, p_under)
+        def _pmf(k: int) -> float:
+            return exp(-safe_mu + k * _log(safe_mu) - lgamma(k + 1))
+    else:
+        r = safe_mu / (dispersion - 1.0)   # NB shape
+        p = r / (r + safe_mu)              # NB success probability
+        log_p = _log(p)
+        log_1mp = _log(max(1.0 - p, 1e-300))
+        log_r_lgamma = lgamma(r)
+
+        def _pmf(k: int) -> float:
+            log_pmf = lgamma(k + r) - log_r_lgamma - lgamma(k + 1) + r * log_p + k * log_1mp
+            return exp(log_pmf)
+
+    p_le = sum(_pmf(k) for k in range(int(line) + 1))  # P(total <= floor(line))
+
+    if not is_integer_line:
+        return (1.0 - p_le, p_le)
+
+    p_push = _pmf(int(round(line)))
+    p_under_strict = max(0.0, p_le - p_push)   # P(total < line)
+    p_over_strict = max(0.0, 1.0 - p_le)       # P(total > line)
+    denom = 1.0 - p_push
+    if denom <= 1e-12:
+        return (0.5, 0.5)
+    return (p_over_strict / denom, p_under_strict / denom)
 
 
 
@@ -83,8 +101,18 @@ def _build_rec(
     current_bankroll: float | None = None,
     calibration_score: float = 0.55,
     data_completeness: float = 0.80,
+    session=None,
+    hit_rate_cache: dict[tuple[str, str], HitRate] | None = None,
 ) -> tuple[Recommendation, bool]:
-    """Return (Recommendation, approved). Caller persists and tallies."""
+    """Return (Recommendation, approved). Caller persists and tallies.
+
+    ``session`` (when provided) is passed through to ``hit_rate_for_market``
+    so it reuses the caller's open DB session instead of opening a new one.
+    ``hit_rate_cache`` (when provided) memoizes the (market, side) hit-rate
+    lookup for the duration of one recommend run — this function is called
+    once per (game, market, side) combo (up to ~90x per run), but the hit
+    rate for a given (market, side) doesn't change mid-run.
+    """
     dec = american_to_decimal(quote.price_american)
     s_cfg = get_settings()
 
@@ -100,7 +128,13 @@ def _build_rec(
         w_heavy_fav=s_cfg.prior_blend_w_heavy_fav,
     )
 
-    hr = hit_rate_for_market(market, side, last_n=50)
+    hr_key = (market, side)
+    if hit_rate_cache is not None and hr_key in hit_rate_cache:
+        hr = hit_rate_cache[hr_key]
+    else:
+        hr = hit_rate_for_market(market, side, last_n=50, session=session)
+        if hit_rate_cache is not None:
+            hit_rate_cache[hr_key] = hr
     # model_agreement: 1.0 when model equals market; falls off as gap widens (max ±40pp spread)
     _model_agreement = max(0.0, 1.0 - 2.5 * abs(model_prob - fair_prob))
     # market_reliability: near-even markets are most efficient; longshots are least
@@ -170,6 +204,11 @@ class RecommendResult:
     errors: list[str] = field(default_factory=list)
 
 
+def _aware_utc(dt: datetime) -> datetime:
+    """Attach UTC tzinfo to a naive datetime; pass through already-aware ones."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 def recommend_mlb_day(on_date: date, model_version: str | None = None) -> RecommendResult:
     result = RecommendResult()
 
@@ -180,16 +219,33 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         return result
 
     exposure = ExposureTracker()
+    run_started_at = datetime.now(tz=timezone.utc)
 
     with session_scope() as s:
-        games = list_games_for_date(s, on_date, sport="MLB")
-        if not games:
+        all_games = list_games_for_date(s, on_date, sport="MLB")
+        if not all_games:
             log.info("no_games", date=on_date.isoformat())
+            return result
+
+        # A scheduled rerun (e.g. the evening/latenight job) must not delete
+        # and regenerate picks for games that have already started or
+        # finished — only games still ahead of `run_started_at` are eligible
+        # for clearing + regeneration, so the last pre-start pick is preserved.
+        games = [g for g in all_games if _aware_utc(g.start_time_utc) > run_started_at]
+        started_skipped = len(all_games) - len(games)
+        if started_skipped:
+            log.info(
+                "recommend_skipping_started_games",
+                date=on_date.isoformat(),
+                skipped=started_skipped,
+            )
+        if not games:
+            log.info("no_upcoming_games", date=on_date.isoformat())
             return result
 
         mv = model_version or _MODEL_VERSION
         parlays_cleared, recs_cleared = delete_ungraded_recs_for_date(
-            s, on_date=on_date, sport="MLB", model_version=mv,
+            s, on_date=on_date, sport="MLB", model_version=mv, now_utc=run_started_at,
         )
         if recs_cleared or parlays_cleared:
             log.info(
@@ -283,7 +339,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                 return result
 
         # Data-driven calibration score from model artifact metadata
-        _meta_path = Path("models") / mv / "metadata.json"
+        _meta_path = _MODELS_DIR / mv / "metadata.json"
         _meta = json.loads(_meta_path.read_text()) if _meta_path.exists() else {}
         _meta_brier = _meta.get("moneyline_metrics", {}).get("brier_score", None)
         if _meta_brier is not None:
@@ -372,6 +428,11 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
             total_preds = totals_model.predict_total(X_tot)
             ml_probs = np.clip(ml_probs, 0.40, 0.62)
 
+        # Per-run cache for hit_rate_for_market, keyed by (market, side) — the
+        # same handful of (market, side) combos recur across every game in a
+        # run, so this avoids re-querying the DB for each one.
+        hr_cache: dict[tuple[str, str], HitRate] = {}
+
         for idx, ((g, g_dto), fs) in enumerate(zip(valid_games, all_feats)):
             result.total_evaluated += 1
             odds = odds_map.get(g_dto.ext_id or "", [])
@@ -416,6 +477,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         model_version=mv, current_bankroll=eff_br,
                         calibration_score=_cal_score,
                         data_completeness=_data_completeness,
+                        session=s, hit_rate_cache=hr_cache,
                     )
                     if approved and not exposure.can_add_for_game(game_key, rec.suggested_units):
                         rec.status = "rejected"
@@ -445,6 +507,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         model_version=mv, current_bankroll=eff_br,
                         calibration_score=_cal_score,
                         data_completeness=_data_completeness,
+                        session=s, hit_rate_cache=hr_cache,
                     )
                     if approved and not exposure.can_add_for_game(game_key, rec.suggested_units):
                         rec.status = "rejected"
@@ -481,6 +544,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         model_version=mv, current_bankroll=eff_br,
                         calibration_score=_cal_score,
                         data_completeness=_data_completeness,
+                        session=s, hit_rate_cache=hr_cache,
                     )
                     if approved and not exposure.can_add_for_game(game_key, rec.suggested_units):
                         rec.status = "rejected"
@@ -489,14 +553,14 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                     game_all.append((rec, approved))
 
             # Persist at most one approved pick per game (highest edge wins).
-            # The highest-edge rec overall determines the winner; only propose it
-            # if it is also gate-approved. This guarantees no rejected rec ever
-            # has a higher edge than the proposed rec for the same game.
+            # The winner is the highest-edge rec among *gate-approved* recs
+            # only — a sanity/gate-rejected rec (e.g. blocked for overconfidence
+            # or exposure cap) must never veto an approved pick just because it
+            # happened to have a higher raw edge.
             if game_all:
-                best_rec, best_approved = max(game_all, key=lambda t: t[0].edge)
                 game_approved = [(r, a) for r, a in game_all if a]
-                if best_approved:
-                    winner = best_rec
+                if game_approved:
+                    winner, _ = max(game_approved, key=lambda t: t[0].edge)
                     if len(game_approved) > 1:
                         winner.rationale_json = {
                             **winner.rationale_json,
@@ -505,6 +569,13 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                     for rec, approved in game_all:
                         if rec is not winner:
                             rec.status = "rejected"
+                            if approved:
+                                # was gate-approved but lost the same-game
+                                # dedup to a higher-edge approved rec
+                                rec.rationale_json = {
+                                    **rec.rationale_json,
+                                    "gate_reason": "same_game_dedup_loser",
+                                }
                             s.add(rec)
                             result.rejected += 1
                         else:

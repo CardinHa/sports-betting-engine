@@ -1,4 +1,7 @@
 from datetime import date
+
+from freezegun import freeze_time
+
 from sbx.data.db import reset_engine_for_tests, migrate, session_scope
 from sbx.data.schema import Parlay, ParlayLeg, Recommendation
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
@@ -7,6 +10,7 @@ from sbx.pipelines.parlay_mlb import build_parlays_for_date
 from sbx.providers.base import register_default_providers
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_end_to_end_ingest_recommend_parlay(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'e2e.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")

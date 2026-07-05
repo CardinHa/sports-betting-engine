@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from freezegun import freeze_time
 from typer.testing import CliRunner
 
 from sbx.cli.app import app
@@ -11,6 +12,7 @@ from sbx.providers.base import register_default_providers
 
 
 @pytest.mark.integration
+@freeze_time("2026-04-17 12:00:00")
 def test_chat_repl_quit_immediately(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'chat.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
@@ -26,6 +28,7 @@ def test_chat_repl_quit_immediately(tmp_path, monkeypatch):
 
 
 @pytest.mark.integration
+@freeze_time("2026-04-17 12:00:00")
 def test_chat_repl_pick_then_quit(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'chat2.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")

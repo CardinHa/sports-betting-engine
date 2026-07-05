@@ -361,17 +361,23 @@ def delete_ungraded_recs_for_date(
     on_date: date,
     sport: str,
     model_version: str,
+    now_utc: datetime | None = None,
 ) -> tuple[int, int]:
     """Delete ungraded recommendations for (date, sport, model_version) and any
     ungraded parlays whose legs reference them. Graded rows are preserved.
+
+    When ``now_utc`` is provided, games whose ``start_time_utc`` is already
+    <= ``now_utc`` are excluded from deletion — a scheduled rerun (e.g. the
+    evening/latenight recommend job) must not clear out picks for games that
+    have already started or finished, only regenerate for games still ahead.
 
     Returns (parlays_deleted, recs_deleted).
     """
     start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
     end = start + timedelta(days=1)
 
-    rec_ids = [
-        rid for (rid,) in session.query(Recommendation.id)
+    query = (
+        session.query(Recommendation.id)
         .join(Game, Recommendation.game_id == Game.id)
         .filter(
             Recommendation.sport == sport,
@@ -380,8 +386,11 @@ def delete_ungraded_recs_for_date(
             Game.start_time_utc >= start,
             Game.start_time_utc < end,
         )
-        .all()
-    ]
+    )
+    if now_utc is not None:
+        query = query.filter(Game.start_time_utc > now_utc)
+
+    rec_ids = [rid for (rid,) in query.all()]
     if not rec_ids:
         return 0, 0
 
