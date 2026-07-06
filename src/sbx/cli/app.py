@@ -1039,6 +1039,75 @@ def grade_ufc_cmd(
 
 
 @app.command()
+def regrade(
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Report what would change without writing anything to the database.",
+    ),
+) -> None:
+    """Re-derive tainted historical stored quantities across the whole record.
+
+    Recomputes devigged fair probabilities / edge-vs-fair / EV from the
+    STORED odds quotes using the corrected Shin devig math, and re-grades
+    outcomes (straights and parlays) under the corrected sportsbook grading
+    rules (moneyline settles once official; a parlay with a pushed/voided
+    leg pays the re-priced reduced parlay instead of a full push/void).
+
+    Every value this command overwrites is snapshotted into the
+    ``regrade_audit`` table first, so the change is reversible and
+    auditable. Run once after upgrading if you have an existing database
+    with recommendations/parlays graded under the old math or old rules.
+    """
+    _setup()
+    from sbx.evaluation.regrade import run_regrade
+
+    console.print(
+        "[bold]sbx regrade[/]  "
+        + ("[yellow](dry run — no changes will be written)[/]" if dry_run else "[red](writing changes)[/]")
+    )
+    summary = run_regrade(dry_run=dry_run)
+
+    console.print()
+    console.print(f"  Recommendations examined:   {summary.n_recs_examined}")
+    console.print(f"  Recommendations touched:    {summary.n_recs_touched}")
+    console.print(f"  Grades changed (straights): {summary.n_grades_changed}")
+    if summary.n_recs_no_paired_odds:
+        console.print(
+            f"  [dim]No paired odds quote found (fair prob/edge/ev left as-is): "
+            f"{summary.n_recs_no_paired_odds}[/dim]"
+        )
+    console.print()
+    console.print(f"  Parlays examined:           {summary.n_parlays_examined}")
+    console.print(f"  Parlays touched:            {summary.n_parlays_touched}")
+    console.print(f"  Grades changed (parlays):   {summary.n_parlays_grade_changed}")
+    console.print()
+
+    def _fmt_rate(r: float | None) -> str:
+        return f"{r:.1%}" if r is not None else "n/a"
+
+    before, after = summary.hit_rate_before, summary.hit_rate_after
+    delta = ""
+    if before is not None and after is not None:
+        sign = "+" if after >= before else ""
+        delta = f"  ({sign}{(after - before) * 100:.2f}pp)"
+    console.print(f"  Hit rate before: {_fmt_rate(before)}")
+    console.print(f"  Hit rate after:  {_fmt_rate(after)}{delta}")
+
+    if dry_run:
+        console.print(
+            f"\n[yellow]Dry run — no changes were written. "
+            f"{len(summary.changes)} field(s) would change across "
+            f"{summary.n_recs_touched + summary.n_parlays_touched} record(s). "
+            f"Re-run without --dry-run to apply.[/yellow]"
+        )
+    else:
+        console.print(
+            f"\n[green]Done.[/] {len(summary.changes)} field(s) changed across "
+            f"{summary.n_recs_touched + summary.n_parlays_touched} record(s). "
+            f"Previous values snapshotted to regrade_audit."
+        )
+
+
+@app.command()
 def evaluate(
     date_from: str = typer.Option(..., "--from", help="Start date YYYY-MM-DD"),
     date_to: str = typer.Option(..., "--to", help="End date YYYY-MM-DD"),
