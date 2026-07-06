@@ -47,7 +47,7 @@ class PromotionGate:
 
         # Criterion 2: Reliability (calibration) curve
         bins = np.linspace(0.0, 1.0, self.n_reliability_bins + 1)
-        for lo, hi in zip(bins[:-1], bins[1:]):
+        for lo, hi in zip(bins[:-1], bins[1:], strict=False):
             mask = (probs >= lo) & (probs < hi)
             if mask.sum() < self.min_bin_count:
                 continue

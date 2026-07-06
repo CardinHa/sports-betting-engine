@@ -1,10 +1,11 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sbx.data.schema import Parlay, ParlayLeg, Recommendation
 from sbx.reporting.formatter import format_parlay_board
 
 
 def test_format_parlay_board_renders_headers_and_rows():
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     p = Parlay(
         id=1, sport="MLB", template="conservative", num_legs=2,
         joint_prob=0.37, market_joint_prob=0.35, corr_adjustment=0.02,

@@ -1,17 +1,17 @@
 from sbx.qa.external_evaluator import ExternalVerdict
 from sbx.qa.external_parser import PickSpec
 from sbx.qa.retriever import PickContext
-from sbx.qa.verdict import QAAnswer, build_answer_from_external, build_answer_from_pick
+from sbx.qa.verdict import build_answer_from_external, build_answer_from_pick
 
 
 def _pick_ctx(**overrides):
-    base = dict(
-        id=42, game_id=1, market="moneyline", side="away",
-        price_american=-150, model_prob=0.523, market_prob=0.446,
-        edge=0.077, ev=0.154, suggested_units=2.0,
-        confidence=70.0, tier="High", status="proposed",
-        result=None, realized_units=None, line=None, model_version="v1",
-    )
+    base = {
+        "id": 42, "game_id": 1, "market": "moneyline", "side": "away",
+        "price_american": -150, "model_prob": 0.523, "market_prob": 0.446,
+        "edge": 0.077, "ev": 0.154, "suggested_units": 2.0,
+        "confidence": 70.0, "tier": "High", "status": "proposed",
+        "result": None, "realized_units": None, "line": None, "model_version": "v1",
+    }
     base.update(overrides)
     return PickContext(rec=base, rationale={"gate_reason": "approved"})
 

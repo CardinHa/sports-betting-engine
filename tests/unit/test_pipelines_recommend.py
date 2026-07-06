@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date
 
 from freezegun import freeze_time
 
@@ -137,7 +137,7 @@ def test_recommend_skips_combos_with_graded_recs():
     but the rest of the pipeline still emitted fresh recs for the same combos,
     so each rerun stacked another copy of every settled pick.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from sbx.data.schema import Recommendation as Rec
 
@@ -153,7 +153,7 @@ def test_recommend_skips_combos_with_graded_recs():
         for r in first_recs:
             r.result = "hit"
             r.realized_units = 1.0
-            r.graded_at_utc = datetime.now(tz=timezone.utc)
+            r.graded_at_utc = datetime.now(tz=UTC)
             r.status = "settled"
         first_count = len(first_recs)
 
@@ -168,7 +168,7 @@ def test_recommend_skips_combos_with_graded_recs():
 
 @freeze_time("2026-04-17 12:00:00")
 def test_recommend_mlb_day_preserves_graded_recs():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     migrate()
     register_default_providers()
@@ -181,7 +181,7 @@ def test_recommend_mlb_day_preserves_graded_recs():
         first_id = first[0].id
         first[0].result = "hit"
         first[0].realized_units = 1.0
-        first[0].graded_at_utc = datetime.now(tz=timezone.utc)
+        first[0].graded_at_utc = datetime.now(tz=UTC)
         first_count = len(first)
 
     recommend_mlb_day(d)

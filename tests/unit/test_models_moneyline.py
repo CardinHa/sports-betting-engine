@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from sbx.models.mlb_moneyline import MlbMoneylineModel
 

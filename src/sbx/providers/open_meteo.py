@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sbx.providers._http import get_json
 from sbx.schemas import GameDTO, WeatherDTO
@@ -54,5 +54,5 @@ class OpenMeteoProvider:
             precip_prob=(at("precipitation_probability") or 0) / 100.0 if at("precipitation_probability") is not None else None,
             humidity=at("relativehumidity_2m"),
             source="open_meteo",
-            captured_at_utc=datetime.now(tz=timezone.utc),
+            captured_at_utc=datetime.now(tz=UTC),
         )

@@ -2,11 +2,11 @@ from datetime import date
 
 from freezegun import freeze_time
 
-from sbx.data.db import reset_engine_for_tests, migrate, session_scope
+from sbx.data.db import migrate, reset_engine_for_tests, session_scope
 from sbx.data.schema import Parlay, ParlayLeg
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
-from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.pipelines.parlay_mlb import build_parlays_for_date
+from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
 
 

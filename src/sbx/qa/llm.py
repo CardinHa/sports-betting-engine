@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+import math
 from typing import Protocol, runtime_checkable
+
+import httpx
 
 from sbx.qa.external_parser import PickSpec
 
@@ -44,12 +48,6 @@ class StubLLMClient:
             price_american=-150,
             stake_units=2.0,
         )
-
-
-import json
-import math
-
-import httpx
 
 
 _PHRASE_SYS_PROMPT = """\

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sbx.features.mlb_context import context_features
 from sbx.features.mlb_lineup import lineup_features
@@ -41,5 +41,5 @@ def build_features(
         game_id=game_db_id,
         sport=game.sport,
         features=feats,
-        computed_at_utc=datetime.now(tz=timezone.utc),
+        computed_at_utc=datetime.now(tz=UTC),
     )

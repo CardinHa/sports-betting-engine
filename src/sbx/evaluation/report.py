@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from sbx.data.db import session_scope
 from sbx.data.schema import (
     CalibrationPoint as CalibrationPointModel,
+)
+from sbx.data.schema import (
     EvaluationRun,
     Game,
     Parlay,
@@ -70,8 +72,8 @@ def build_evaluation_report(
     grade_recommendations(date_from, date_to)
     grade_parlays(date_from, date_to)
 
-    start_dt = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end_dt = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc) + timedelta(days=1)
+    start_dt = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end_dt = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC) + timedelta(days=1)
 
     with session_scope() as s:
         stmt = s.query(Recommendation).join(Game, Recommendation.game_id == Game.id).filter(
@@ -145,7 +147,7 @@ def build_evaluation_report(
         p_rf = parlay_roi_flat(parlay_dicts)
         p_rt = parlay_roi_tiered(parlay_dicts)
 
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         total_recs = len(rec_dicts)
         total_graded = sum(1 for r in rec_dicts if r["result"] is not None)
         overall_hr = sum(1 for r in rec_dicts if r["result"] == "hit" and r["status"] == "settled")

@@ -66,10 +66,34 @@ def test_home_leading_after_top_9_is_complete():
     assert determine_outcome("moneyline", "home", None, 4, 2, "final", innings_played=8.5) == "hit"
 
 
-def test_rain_shortened_under_8_5_voids():
-    # Game called after 7 innings — incomplete by user's rule even if status="final".
-    assert determine_outcome("moneyline", "home", None, 5, 3, "final", innings_played=7.0) == "void"
+def test_rain_shortened_total_voids_but_moneyline_settles():
+    # Game called after 7 innings: totals/runline need 8.5+ to be gradable, but
+    # books settle the moneyline once the game is official (5+ innings) — the
+    # two markets diverge on the same box score.
+    assert determine_outcome("moneyline", "home", None, 5, 3, "final", innings_played=7.0) == "hit"
     assert determine_outcome("total", "over", 8.5, 5, 4, "final", innings_played=5.0) == "void"
+    assert determine_outcome("runline", "home", -1.5, 5, 3, "final", innings_played=7.0) == "void"
+
+
+def test_moneyline_official_but_short_game_grades():
+    # Exactly 5 complete innings — official regardless of who's leading.
+    assert determine_outcome("moneyline", "away", None, 2, 5, "final", innings_played=5.0) == "hit"
+
+
+def test_moneyline_4_5_innings_home_leading_is_official():
+    # Top of 5th complete, home already ahead — game is official without the
+    # bottom half being played.
+    assert determine_outcome("moneyline", "home", None, 4, 2, "final", innings_played=4.5) == "hit"
+
+
+def test_moneyline_4_5_innings_away_leading_is_not_official():
+    # Top of 5th complete but the visitor is leading — home still needs its
+    # at-bat, so the game is not official yet.
+    assert determine_outcome("moneyline", "away", None, 2, 4, "final", innings_played=4.5) == "void"
+
+
+def test_moneyline_under_4_5_innings_voids():
+    assert determine_outcome("moneyline", "home", None, 4, 1, "final", innings_played=4.0) == "void"
 
 
 def test_legacy_null_innings_grades_normally():

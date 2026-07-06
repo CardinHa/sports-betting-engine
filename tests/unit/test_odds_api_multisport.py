@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -11,7 +11,6 @@ from sbx.providers.odds_api import (
     TennisOddsApiProvider,
 )
 from sbx.schemas import GameDTO
-
 
 _NBA_EVENTS = [
     {
@@ -154,7 +153,7 @@ def test_odds_api_mlb_matches_nyy_vs_nym_by_full_name(monkeypatch):
     # prefix logic risked cross-assigning them. Schedule (StatsAPI) is
     # abbreviation-keyed; odds (OddsAPI) uses full names and its own event id
     # scheme, so this only resolves via the explicit team-name mapping.
-    start = datetime(2026, 6, 15, 23, 10, tzinfo=timezone.utc)
+    start = datetime(2026, 6, 15, 23, 10, tzinfo=UTC)
     nyy_event = {
         "id": "oddsapi-evt-1",
         "commence_time": "2026-06-15T23:10:00Z",
@@ -190,7 +189,7 @@ def test_odds_api_mlb_matches_nyy_vs_nym_by_full_name(monkeypatch):
 
 def test_odds_api_mlb_matches_lad_vs_laa_by_full_name(monkeypatch):
     # Same-city matchup: LAD and LAA both start with "LA".
-    start = datetime(2026, 6, 20, 2, 10, tzinfo=timezone.utc)
+    start = datetime(2026, 6, 20, 2, 10, tzinfo=UTC)
     lad_event = {
         "id": "oddsapi-evt-3",
         "commence_time": "2026-06-20T02:10:00Z",

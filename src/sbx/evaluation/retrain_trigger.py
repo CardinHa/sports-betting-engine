@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 
@@ -61,7 +61,7 @@ def check_retrain_needed(
             threshold=threshold, triggered=False,
         )
 
-    cutoff_dt = datetime(cutoff.year, cutoff.month, cutoff.day, tzinfo=timezone.utc)
+    cutoff_dt = datetime(cutoff.year, cutoff.month, cutoff.day, tzinfo=UTC)
 
     with session_scope() as s:
         new_graded = s.scalar(
@@ -108,7 +108,7 @@ def maybe_retrain(
 
     # Fire retrain for the appropriate sport
     cutoff = check.train_cutoff
-    today = datetime.now(tz=timezone.utc).date()
+    today = datetime.now(tz=UTC).date()
     new_version = f"{sport.lower()}-auto-{today.isoformat()}"
 
     try:

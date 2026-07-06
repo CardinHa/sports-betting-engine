@@ -9,12 +9,11 @@ Asserts:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sbx.train.walk_forward import walk_forward_split, TrainingDataset
-
+from sbx.train.walk_forward import TrainingDataset, walk_forward_split
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -22,7 +21,7 @@ from sbx.train.walk_forward import walk_forward_split, TrainingDataset
 
 def _make_rows(n: int, start_year: int = 2024) -> list[dict]:
     """Generate n synthetic game rows sorted chronologically."""
-    base = datetime(start_year, 4, 1, 18, 0, tzinfo=timezone.utc)
+    base = datetime(start_year, 4, 1, 18, 0, tzinfo=UTC)
     rows = []
     for i in range(n):
         rows.append({

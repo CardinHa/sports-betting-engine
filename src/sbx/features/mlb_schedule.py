@@ -11,8 +11,7 @@ All features are prefixed by the caller (home_ / away_) via `schedule_features`.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, date, datetime
 
 from sqlalchemy import or_, select
 
@@ -39,9 +38,9 @@ _DEFAULT_REST_DAYS = 3   # used when no prior game found in DB
 _REST_CAP = 7            # days beyond which extra rest has no additional effect
 
 
-def _last_game_date(team: str, before: date) -> Optional[date]:
+def _last_game_date(team: str, before: date) -> date | None:
     """Return the date of the most recent completed game for `team` before `before`."""
-    cutoff = datetime(before.year, before.month, before.day, tzinfo=timezone.utc)
+    cutoff = datetime(before.year, before.month, before.day, tzinfo=UTC)
     with session_scope() as s:
         game = s.scalar(
             select(Game)

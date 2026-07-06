@@ -1,12 +1,24 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from sbx.data.schema import ActualResult, Bout, BoutResult, BoutStats, Fighter, Game, Odds, Parlay, ParlayLeg, Recommendation, Team
+from sbx.data.schema import (
+    ActualResult,
+    Bout,
+    BoutResult,
+    BoutStats,
+    Fighter,
+    Game,
+    Odds,
+    Parlay,
+    ParlayLeg,
+    Recommendation,
+    Team,
+)
 
 
 def upsert_team(session: Session, *, code: str, league: str, name: str, venue: str | None = None) -> Team:
@@ -83,7 +95,7 @@ def get_game_by_teams_and_date(
     away_team: str,
     on_date: date,
 ) -> Game | None:
-    start = datetime(on_date.year, on_date.month, on_date.day, tzinfo=timezone.utc)
+    start = datetime(on_date.year, on_date.month, on_date.day, tzinfo=UTC)
     end = start + timedelta(days=1)
     return session.scalar(
         select(Game).where(
@@ -97,7 +109,7 @@ def get_game_by_teams_and_date(
 
 
 def list_games_for_date(session: Session, d: date, sport: str = "MLB") -> list[Game]:
-    start = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+    start = datetime(d.year, d.month, d.day, tzinfo=UTC)
     # UFC cards can run to 03:00 UTC the next day; extend the window by 36 hours
     end = start + timedelta(hours=36 if sport == "UFC" else 24)
     return list(session.scalars(
@@ -340,7 +352,7 @@ def list_fighter_bouts(session: Session, fighter_id: int, before: datetime) -> l
 
 
 def list_approved_recs_for_date(session: Session, on_date: date, sport: str = "MLB") -> list[Recommendation]:
-    start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
+    start = datetime.combine(on_date, time.min, tzinfo=UTC)
     end = start + timedelta(days=1)
     return list(
         session.query(Recommendation)
@@ -373,7 +385,7 @@ def delete_ungraded_recs_for_date(
 
     Returns (parlays_deleted, recs_deleted).
     """
-    start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
+    start = datetime.combine(on_date, time.min, tzinfo=UTC)
     end = start + timedelta(days=1)
 
     query = (
@@ -429,7 +441,7 @@ def delete_ungraded_parlays_for_date(
 ) -> int:
     """Delete ungraded parlays for (date, sport, model_version). Date is inferred
     via legs -> recs -> games. Cascades to legs."""
-    start = datetime.combine(on_date, time.min, tzinfo=timezone.utc)
+    start = datetime.combine(on_date, time.min, tzinfo=UTC)
     end = start + timedelta(days=1)
     parlay_ids = [
         pid for (pid,) in session.query(Parlay.id)

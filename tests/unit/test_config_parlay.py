@@ -1,4 +1,3 @@
-import os
 from sbx.core.config import Settings
 
 

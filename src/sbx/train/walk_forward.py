@@ -13,11 +13,9 @@ so the model is never evaluated on data it could have seen during training.
 from __future__ import annotations
 
 import json
-import pickle
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 
@@ -77,8 +75,8 @@ def load_training_data(date_from: date, date_to: date) -> list[dict]:
     """Load Feature + ActualResult rows joined to Game for a date range."""
     from sqlalchemy import select
 
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC)
 
     rows: list[dict] = []
     with session_scope() as s:
@@ -315,26 +313,22 @@ def train_lgbm(
         log.warning("lgbm_promotion_failed", failures=gate_result.failures)
         return result  # No artifacts saved — caller checks result.promoted
 
-    # --- Save artifacts (only on promotion) ---
+    # --- Save artifacts (only on promotion) — native LightGBM text format +
+    # JSON calibrator/meta (see sbx.models.registry), not pickle.
+    from sbx.models.registry import save_moneyline, save_totals
+
     artifact_dir = _MODELS_DIR / model_version
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-
-    ml_path = artifact_dir / "moneyline.pkl"
-    tot_path = artifact_dir / "totals.pkl"
-
-    with open(ml_path, "wb") as f:
-        pickle.dump({
-            "model": ml_model,
-            "calibrator": calibrator,
-            "medians": medians,
-            "feature_keys": _FEATURE_KEYS,
-        }, f)
-    with open(tot_path, "wb") as f:
-        pickle.dump({"model": tot_model, "medians": medians, "feature_keys": _FEATURE_KEYS}, f)
+    ml_path = save_moneyline(
+        model_version, model=ml_model, calibrator=calibrator,
+        medians=medians, feature_keys=_FEATURE_KEYS,
+    )
+    tot_path = save_totals(
+        model_version, model=tot_model, medians=medians, feature_keys=_FEATURE_KEYS,
+    )
 
     metadata = {
         "model_version": model_version,
-        "created_at_utc": datetime.now(tz=timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(tz=UTC).isoformat(),
         "train_end_date": ds.train_end_date.isoformat(),
         "val_start_date": ds.val_start_date.isoformat(),
         "val_end_date": ds.val_end_date.isoformat(),
@@ -348,8 +342,11 @@ def train_lgbm(
     with open(artifact_dir / "metadata.json", "w") as f:
         json.dump(metadata, f, indent=2)
 
-    result.moneyline_artifact = ml_path
-    result.totals_artifact = tot_path
+    # Kept as a representative file path (not a directory) so existing
+    # callers doing `result.moneyline_artifact.parent` still resolve to the
+    # artifact directory, whether the native or legacy format is present.
+    result.moneyline_artifact = ml_path / "moneyline_model.txt"
+    result.totals_artifact = tot_path / "totals_model.txt"
     result.promoted = True  # artifacts saved, whether via passing gate or force_promote
     log.info("lgbm_artifacts_saved", dir=str(artifact_dir))
     return result

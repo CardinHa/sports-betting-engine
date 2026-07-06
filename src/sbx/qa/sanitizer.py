@@ -46,10 +46,7 @@ def _in_excluded_region(text: str, start: int, end: int) -> bool:
 
 
 def _overlaps(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
-    for s, e in spans:
-        if start < e and s < end:
-            return True
-    return False
+    return any(start < e and s < end for s, e in spans)
 
 
 def sanitize(prose: str, numeric_facts: dict) -> SanitizeResult:

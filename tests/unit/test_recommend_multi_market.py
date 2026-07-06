@@ -2,7 +2,7 @@ from datetime import date
 
 from freezegun import freeze_time
 
-from sbx.data.db import reset_engine_for_tests, migrate, session_scope
+from sbx.data.db import migrate, reset_engine_for_tests, session_scope
 from sbx.data.schema import Recommendation
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
 from sbx.pipelines.recommend_mlb import recommend_mlb_day

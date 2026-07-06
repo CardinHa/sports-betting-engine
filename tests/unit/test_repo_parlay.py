@@ -1,7 +1,8 @@
-from datetime import datetime, timezone, date
-from sbx.data.db import reset_engine_for_tests, migrate, session_scope
+from datetime import UTC, date, datetime
+
+from sbx.data.db import migrate, reset_engine_for_tests, session_scope
+from sbx.data.repo import insert_parlay, list_approved_recs_for_date
 from sbx.data.schema import Game, Recommendation
-from sbx.data.repo import list_approved_recs_for_date, insert_parlay
 from sbx.parlay.builder import LegCandidate, ParlayCandidate
 
 
@@ -11,10 +12,11 @@ def test_list_approved_recs_for_date(tmp_path, monkeypatch):
     migrate()
     with session_scope() as s:
         g = Game(sport="MLB", home_team="NYY", away_team="BOS",
-                 start_time_utc=datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc),
+                 start_time_utc=datetime(2026, 4, 17, 23, 0, tzinfo=UTC),
                  status="scheduled", source="mock")
-        s.add(g); s.flush()
-        now = datetime.now(tz=timezone.utc)
+        s.add(g)
+        s.flush()
+        now = datetime.now(tz=UTC)
         for status in ["proposed", "rejected", "proposed"]:
             s.add(Recommendation(
                 game_id=g.id, sport="MLB", market="moneyline", side="home",
@@ -34,16 +36,17 @@ def test_insert_parlay_persists_with_legs(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'q.db'}")
     reset_engine_for_tests()
     migrate()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
 
     # Seed two approved recs on two games
     with session_scope() as s:
         rec_ids = []
         for i in range(2):
             g = Game(sport="MLB", home_team=f"A{i}", away_team=f"B{i}",
-                     start_time_utc=datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc),
+                     start_time_utc=datetime(2026, 4, 17, 23, 0, tzinfo=UTC),
                      status="scheduled", source="mock")
-            s.add(g); s.flush()
+            s.add(g)
+            s.flush()
             r = Recommendation(
                 game_id=g.id, sport="MLB", market="moneyline", side="home",
                 price_american=-150, model_prob=0.6, market_prob=0.55,
@@ -52,7 +55,8 @@ def test_insert_parlay_persists_with_legs(tmp_path, monkeypatch):
                 tier="High", risk_score=0.3, status="proposed",
                 model_version="test", created_at_utc=now,
             )
-            s.add(r); s.flush()
+            s.add(r)
+            s.flush()
             rec_ids.append((r.id, g.id))
 
     legs = [

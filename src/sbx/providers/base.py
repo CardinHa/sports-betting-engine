@@ -30,7 +30,7 @@ class PlayerStatsProvider(Protocol):
 
 @runtime_checkable
 class ResultsProvider(Protocol):
-    def fetch_results(self, on_date: date) -> list["GameResultDTO"]: ...
+    def fetch_results(self, on_date: date) -> list[GameResultDTO]: ...
 
 
 class _Registry:
@@ -59,15 +59,16 @@ def register_default_providers() -> None:
     if s.use_mocks:
         from sbx.providers.mock.mock_odds import MockOddsProvider
         from sbx.providers.mock.mock_players import MockPlayerStatsProvider
+        from sbx.providers.mock.mock_results import MockResultsProvider
         from sbx.providers.mock.mock_schedule import MockScheduleProvider
         from sbx.providers.mock.mock_weather import MockWeatherProvider
-        from sbx.providers.mock.mock_results import MockResultsProvider
         provider_registry.register("schedule", "MLB", MockScheduleProvider())
         provider_registry.register("odds", "MLB", MockOddsProvider())
         provider_registry.register("weather", "MLB", MockWeatherProvider())
         provider_registry.register("players", "MLB", MockPlayerStatsProvider())
         provider_registry.register("results", "MLB", MockResultsProvider())
         return
+    from sbx.providers.mlb_stats_player import MlbStatsApiPlayerStats
     from sbx.providers.mlb_statsapi import MlbStatsApiResultsProvider, MlbStatsApiScheduleProvider
     from sbx.providers.odds_api import (
         OddsApiProvider,
@@ -77,7 +78,6 @@ def register_default_providers() -> None:
         TennisOddsApiResultsProvider,
     )
     from sbx.providers.open_meteo import OpenMeteoProvider
-    from sbx.providers.mlb_stats_player import MlbStatsApiPlayerStats
     provider_registry.register("schedule", "MLB", MlbStatsApiScheduleProvider())
     provider_registry.register("odds", "MLB", OddsApiProvider(s.odds_api_key, sport="MLB"))
     provider_registry.register("weather", "MLB", OpenMeteoProvider())

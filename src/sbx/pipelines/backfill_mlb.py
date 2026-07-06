@@ -14,16 +14,21 @@ check per date.
 from __future__ import annotations
 
 import signal
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
-from typing import Iterator
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, func, select
 
 from sbx.core.logging import get_logger
 from sbx.data.db import migrate, session_scope
-from sbx.data.repo import get_game_by_ext_id, list_games_for_date, upsert_actual_result, upsert_game, upsert_team
-from sbx.data.schema import ActualResult, Feature, Game
+from sbx.data.repo import (
+    get_game_by_ext_id,
+    upsert_actual_result,
+    upsert_game,
+    upsert_team,
+)
+from sbx.data.schema import Feature
 from sbx.features.pipeline import build_features
 from sbx.providers.base import ResultsProvider, ScheduleProvider, provider_registry
 from sbx.schemas import GameDTO
@@ -71,7 +76,7 @@ def _is_date_fully_backfilled(game_ids: list[int]) -> bool:
 
 def _upsert_features(game_id: int, features: dict[str, float]) -> int:
     """Atomically replace all feature rows for a game. Returns count stored."""
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     with session_scope() as s:
         s.execute(delete(Feature).where(Feature.game_id == game_id))
         for key, val in features.items():
@@ -152,7 +157,7 @@ def backfill_mlb_range(date_from: date, date_to: date) -> BackfillResult:
             log.warning("backfill_results_error", date=d.isoformat(), error=str(e))
             game_results = []
 
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         with session_scope() as s:
             for gr in game_results:
                 game = get_game_by_ext_id(s, gr.ext_id)

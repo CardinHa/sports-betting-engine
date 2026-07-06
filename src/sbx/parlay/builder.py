@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from itertools import combinations
-from typing import Iterable
 
 from sbx.core.config import get_settings
 from sbx.edge.odds import american_to_decimal
 from sbx.parlay.correlation import CorrelationTable, adjust_joint_probability
 
 
-class ParlayTemplate(str, Enum):
+class ParlayTemplate(StrEnum):
     CONSERVATIVE = "conservative"
     BALANCED = "balanced"
     AGGRESSIVE = "aggressive"
@@ -51,11 +51,11 @@ TEMPLATE_SPECS = {
 
 
 def _eligible_legs(legs: Iterable[LegCandidate], allowed_tiers: set[str]) -> list[LegCandidate]:
-    return [l for l in legs if l.tier in allowed_tiers]
+    return [leg for leg in legs if leg.tier in allowed_tiers]
 
 
 def _unique_games(combo: tuple[LegCandidate, ...]) -> bool:
-    return len({l.game_id for l in combo}) == len(combo)
+    return len({leg.game_id for leg in combo}) == len(combo)
 
 
 def _assemble(combo: tuple[LegCandidate, ...], template: ParlayTemplate, table: CorrelationTable) -> ParlayCandidate:
@@ -66,27 +66,27 @@ def _assemble(combo: tuple[LegCandidate, ...], template: ParlayTemplate, table: 
     # Individual model probs can be miscalibrated at the few-percent level;
     # that error compounds multiplicatively across legs, so we apply a small
     # conservative discount to the joint-prob estimate only.
-    raw_probs = [l.model_prob for l in legs]
+    raw_probs = [leg.model_prob for leg in legs]
     probs = [d * p + (1.0 - d) * 0.5 for p in raw_probs]
-    leg_pairs = [(l.market, l.side) for l in legs]
+    leg_pairs = [(leg.market, leg.side) for leg in legs]
     # Use de-vigged fair_prob for an honest market baseline. Fall back to vigged
     # implied (1/decimal) only when fair_prob was not populated (legacy rows).
     market_probs_indep = 1.0
-    for l in legs:
-        if l.fair_prob > 0.0:
-            market_probs_indep *= l.fair_prob
+    for leg in legs:
+        if leg.fair_prob > 0.0:
+            market_probs_indep *= leg.fair_prob
         else:
-            dec = american_to_decimal(l.price_american)
+            dec = american_to_decimal(leg.price_american)
             market_probs_indep *= 1.0 / dec
     joint = adjust_joint_probability(probs, leg_pairs, table)
     independence = 1.0
     for p in probs:
         independence *= p
     payout = 1.0
-    for l in legs:
-        payout *= american_to_decimal(l.price_american)
+    for leg in legs:
+        payout *= american_to_decimal(leg.price_american)
     ev = joint * (payout - 1.0) - (1.0 - joint)
-    confidence = sum(l.confidence for l in legs) / len(legs)
+    confidence = sum(leg.confidence for leg in legs) / len(legs)
     return ParlayCandidate(
         template=template.value,
         num_legs=len(legs),
@@ -126,7 +126,7 @@ def build_parlays(
             for combo in combinations(pool, n):
                 if not _unique_games(combo):
                     continue
-                key = frozenset(l.recommendation_id for l in combo)
+                key = frozenset(leg.recommendation_id for leg in combo)
                 if key in seen:
                     continue
                 candidate = _assemble(combo, tpl, table)

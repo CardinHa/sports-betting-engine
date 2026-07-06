@@ -10,11 +10,8 @@ Chronological 60/20/20 split, no random k-fold.
 from __future__ import annotations
 
 import json
-import pickle
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
-from pathlib import Path
-from typing import Any
+from datetime import UTC, date, datetime
 
 import numpy as np
 
@@ -22,12 +19,12 @@ from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
 from sbx.data.schema import Bout, BoutResult
 from sbx.features.ufc_matchup import UFC_FEATURE_KEYS, matchup_features
+from sbx.models.registry import _MODELS_DIR, save_method, save_moneyline
 from sbx.train.promotion import PromotionGate
 
 log = get_logger(__name__)
 
 _MIN_ROWS = 75
-_MODELS_DIR = Path("models")
 
 # Method-of-victory class mapping. NC/DQ/OVERTURNED are excluded from training.
 _METHOD_CLASSES: dict[str, int] = {"KO/TKO": 0, "SUB": 1, "DEC": 2}
@@ -64,8 +61,8 @@ def load_ufc_training_data(date_from: date, date_to: date) -> list[dict]:
     """Load completed bouts with computed features for training."""
     from sqlalchemy import select
 
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC)
 
     rows: list[dict] = []
     with session_scope() as s:
@@ -177,7 +174,7 @@ def tune_ufc_lgbm(
     train_ds = lgb.Dataset(X_train, label=y_train, feature_name=UFC_FEATURE_KEYS, free_raw_data=False)
     val_ds = lgb.Dataset(X_val, label=y_val, reference=train_ds, free_raw_data=False)
 
-    def objective(trial: "optuna.Trial") -> float:
+    def objective(trial: optuna.Trial) -> float:
         params = {
             "objective": "binary",
             "metric": "binary_logloss",
@@ -311,14 +308,10 @@ def train_ufc_lgbm(
     artifact_dir = _MODELS_DIR / model_version
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
-    ml_path = artifact_dir / "moneyline.pkl"
-    with open(ml_path, "wb") as f:
-        pickle.dump({
-            "model": model,
-            "calibrator": calibrator,
-            "medians": medians,
-            "feature_keys": UFC_FEATURE_KEYS,
-        }, f)
+    save_moneyline(
+        model_version, model=model, calibrator=calibrator,
+        medians=medians, feature_keys=UFC_FEATURE_KEYS,
+    )
 
     metrics_with_range = {
         **result.moneyline_metrics,
@@ -330,7 +323,7 @@ def train_ufc_lgbm(
     metadata = {
         "model_version": model_version,
         "sport": "UFC",
-        "created_at_utc": datetime.now(tz=timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(tz=UTC).isoformat(),
         "feature_keys": UFC_FEATURE_KEYS,
         "medians": medians,
         "moneyline_metrics": metrics_with_range,
@@ -357,8 +350,8 @@ def load_ufc_mov_training_data(date_from: date, date_to: date) -> list[dict]:
     """
     from sqlalchemy import select
 
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC)
 
     rows: list[dict] = []
     with session_scope() as s:
@@ -496,14 +489,10 @@ def train_ufc_mov_lgbm(
     artifact_dir = _MODELS_DIR / model_version
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(artifact_dir / "method.pkl", "wb") as f:
-        pickle.dump({
-            "model": model,
-            "calibrators": calibrators,
-            "medians": medians,
-            "feature_keys": UFC_FEATURE_KEYS,
-            "method_names": _METHOD_NAMES,
-        }, f)
+    save_method(
+        model_version, model=model, calibrators=calibrators,
+        medians=medians, feature_keys=UFC_FEATURE_KEYS, method_names=_METHOD_NAMES,
+    )
 
     # Merge MoV metrics into existing metadata.json if present
     meta_path = artifact_dir / "metadata.json"

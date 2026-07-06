@@ -1,4 +1,5 @@
 import pytest
+
 from sbx.qa.external_parser import PickSpec, parse_structured
 
 

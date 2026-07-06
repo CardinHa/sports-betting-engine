@@ -5,7 +5,6 @@ all training labels would be 1.  _flip_features + bout_id % 2 gives ~50/50.
 """
 from sbx.train.ufc_train import _flip_features
 
-
 _SAMPLE = {
     "reach_diff": 3.0,
     "height_diff": -1.0,

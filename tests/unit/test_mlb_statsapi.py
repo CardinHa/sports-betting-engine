@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from sbx.providers import mlb_statsapi as mod
-
 
 _HYDRATED_SCHEDULE = {
     "dates": [{

@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from sbx.models.calibration import IsotonicCalibrator
 

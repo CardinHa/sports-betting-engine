@@ -1,6 +1,6 @@
 from sbx.parlay.builder import LegCandidate, ParlayCandidate
 from sbx.parlay.correlation import CorrelationTable
-from sbx.parlay.filter import apply_filters, FilterConfig
+from sbx.parlay.filter import FilterConfig, apply_filters
 
 
 def _legc(*, template="balanced", num_legs=2, joint=0.30, market_joint=None, payout=4.0, ev=0.0, legs=None):

@@ -6,9 +6,9 @@ reconstructs from result + price_american.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
-from typing import Sequence
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 
@@ -40,7 +40,7 @@ class BankrollSnapshot:
     max_win_streak: int
     max_loss_streak: int
 
-    by_sport: dict[str, "SportBreakdown"]
+    by_sport: dict[str, SportBreakdown]
 
 
 @dataclass
@@ -90,10 +90,10 @@ def compute_bankroll(
         if sport:
             stmt = stmt.where(Recommendation.sport == sport.upper())
         if date_from:
-            dt_from = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
+            dt_from = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
             stmt = stmt.where(Recommendation.created_at_utc >= dt_from)
         if date_to:
-            dt_to = datetime(date_to.year, date_to.month, date_to.day, 23, 59, 59, tzinfo=timezone.utc)
+            dt_to = datetime(date_to.year, date_to.month, date_to.day, 23, 59, 59, tzinfo=UTC)
             stmt = stmt.where(Recommendation.created_at_utc <= dt_to)
         stmt = stmt.order_by(Recommendation.created_at_utc)
         recs: Sequence[Recommendation] = s.scalars(stmt).all()
@@ -208,11 +208,8 @@ def effective_bankroll() -> float:
     if ratio < _PAUSE_THRESHOLD:
         return 0.0
 
-    if ratio < _STOP_LOSS_THRESHOLD:
-        # Halve effective bankroll to cut stakes
-        effective = current * 0.5
-    else:
-        effective = current
+    # Halve effective bankroll to cut stakes once below the stop-loss threshold.
+    effective = current * 0.5 if ratio < _STOP_LOSS_THRESHOLD else current
 
     # Never exceed 2× starting bankroll's worth of Kelly pressure
     return min(effective, starting * _MAX_SCALE)

@@ -1,14 +1,14 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, datetime
 
-from sbx.features.mlb_pitching import pitching_features
-from sbx.features.mlb_lineup import lineup_features
 from sbx.features.mlb_context import context_features
+from sbx.features.mlb_lineup import lineup_features
 from sbx.features.mlb_market import market_features
+from sbx.features.mlb_pitching import pitching_features
 from sbx.schemas import GameDTO, OddsQuoteDTO, PlayerStatDTO, WeatherDTO
 
 
 def _make_players(team: str) -> list[PlayerStatDTO]:
-    now = datetime(2026, 4, 17, tzinfo=timezone.utc)
+    now = datetime(2026, 4, 17, tzinfo=UTC)
     out = []
     for i in range(9):
         out.append(PlayerStatDTO(
@@ -45,13 +45,13 @@ def test_lineup_features_keys():
 def test_context_features_keys():
     game = GameDTO(
         sport="MLB", ext_id="X", home_team="NYY", away_team="BOS",
-        start_time_utc=datetime(2026, 4, 17, 23, tzinfo=timezone.utc),
+        start_time_utc=datetime(2026, 4, 17, 23, tzinfo=UTC),
         venue="Yankee Stadium", source="mock",
     )
     weather = WeatherDTO(
         temperature_f=72, wind_mph=8, wind_dir_deg=180,
         precip_prob=0.05, humidity=55, source="mock",
-        captured_at_utc=datetime.now(tz=timezone.utc),
+        captured_at_utc=datetime.now(tz=UTC),
     )
     feats = context_features(game, weather)
     assert "temp_f" in feats
@@ -59,7 +59,7 @@ def test_context_features_keys():
 
 
 def test_market_features_keys():
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     odds = [
         OddsQuoteDTO(market="moneyline", side="home", price_american=-140, book="mock", captured_at_utc=now),
         OddsQuoteDTO(market="moneyline", side="away", price_american=+120, book="mock", captured_at_utc=now),

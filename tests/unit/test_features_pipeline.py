@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sbx.features.pipeline import build_features
 from sbx.providers.base import register_default_providers
@@ -10,10 +10,10 @@ def test_build_features_returns_complete_dict():
     game = GameDTO(
         sport="MLB", ext_id="MOCK-2026-04-17-NYY-BOS",
         home_team="NYY", away_team="BOS",
-        start_time_utc=datetime(2026, 4, 17, 23, tzinfo=timezone.utc),
+        start_time_utc=datetime(2026, 4, 17, 23, tzinfo=UTC),
         venue="Yankee Stadium", source="mock",
     )
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     odds_map = {
         "MOCK-2026-04-17-NYY-BOS": [
             OddsQuoteDTO(market="moneyline", side="home", price_american=-140, book="mock", captured_at_utc=now),

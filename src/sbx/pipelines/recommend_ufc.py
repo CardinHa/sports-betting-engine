@@ -14,30 +14,30 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from difflib import get_close_matches
 
 import numpy as np
 from sqlalchemy import select
 
+from sbx.bankroll import effective_bankroll
 from sbx.confidence import ConfidenceInput, compute_confidence, price_uncertainty_width, tier_label
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
 from sbx.data.repo import delete_ungraded_recs_for_date, latest_odds_per_game, list_games_for_date
 from sbx.data.schema import Fighter, Recommendation
-from sbx.schemas import GameDTO, OddsQuoteDTO
 from sbx.edge.odds import american_to_decimal, american_to_implied, devig_shin
 from sbx.edge.value import ValueResult
 from sbx.features.ufc_matchup import matchup_features
-from sbx.bankroll import effective_bankroll
 from sbx.history import hit_rate_for_market
-from sbx.models.registry import ModelNotFound, _MODELS_DIR, load_moneyline
+from sbx.models.registry import _MODELS_DIR, ModelNotFound, load_moneyline
 from sbx.providers.base import OddsProvider, provider_registry
 from sbx.qa.news_analyzer import FighterNewsSignal, fetch_and_analyze
 from sbx.risk.exposure import ExposureTracker
 from sbx.risk.policy import compute_risk_score, final_gate
 from sbx.risk.units import kelly_cap_for_price, suggest_units
+from sbx.schemas import GameDTO, OddsQuoteDTO
 
 log = get_logger(__name__)
 
@@ -195,13 +195,10 @@ def _build_rec(
 
 
 def _load_mov_artifact(model_version: str) -> dict | None:
-    """Load method.pkl artifact. Returns None if not yet trained."""
-    mov_path = _MODELS_DIR / model_version / "method.pkl"
-    if not mov_path.exists():
-        return None
-    import pickle as _pkl
-    with open(mov_path, "rb") as f:
-        return _pkl.load(f)
+    """Load the method-of-victory artifact (native or legacy pickle format).
+    Returns None if not yet trained."""
+    from sbx.models.registry import load_method
+    return load_method(model_version)
 
 
 def _predict_mov(artifact: dict, X: np.ndarray) -> dict[str, float]:
@@ -253,7 +250,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
         for g in games:
             st = g.start_time_utc
             if st.tzinfo is None:
-                st = st.replace(tzinfo=timezone.utc)
+                st = st.replace(tzinfo=UTC)
             games_dto.append(GameDTO(
                 sport="UFC", ext_id=g.ext_id,
                 home_team=g.home_team, away_team=g.away_team,
@@ -271,12 +268,12 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
             odds_map = {}
 
         missing_game_ids = [
-            g.id for g, g_dto in zip(games, games_dto)
+            g.id for g, g_dto in zip(games, games_dto, strict=False)
             if not odds_map.get(g_dto.ext_id or "")
         ]
         if missing_game_ids:
             stored = latest_odds_per_game(s, missing_game_ids)
-            game_id_to_ext = {g.id: g_dto.ext_id for g, g_dto in zip(games, games_dto)}
+            game_id_to_ext = {g.id: g_dto.ext_id for g, g_dto in zip(games, games_dto, strict=False)}
             for gid, rows in stored.items():
                 if not rows:
                     continue
@@ -288,7 +285,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
                         market=r.market, side=r.side, line=r.line,
                         price_american=r.price_american, book=r.book,
                         captured_at_utc=(
-                            r.captured_at_utc.replace(tzinfo=timezone.utc)
+                            r.captured_at_utc.replace(tzinfo=UTC)
                             if r.captured_at_utc.tzinfo is None
                             else r.captured_at_utc
                         ),
@@ -310,7 +307,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
         hist_hr = hr_record.rate if hr_record.total >= 10 else 0.50
 
         exposure = ExposureTracker()
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
 
         # Fetch news for all fighters on this card (before entering per-game loop)
         news_cache: dict[str, FighterNewsSignal] = {}
@@ -327,7 +324,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
                     news_cache[name] = FighterNewsSignal(fighter_name=name, available=False)
             return news_cache[name]
 
-        for g, g_dto in zip(games, games_dto):
+        for g, g_dto in zip(games, games_dto, strict=False):
             result.total_evaluated += 1
 
             # Match fighters
@@ -351,7 +348,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
 
             # Compute features
             try:
-                bout_dt = datetime.combine(on_date, datetime.min.time()).replace(tzinfo=timezone.utc)
+                bout_dt = datetime.combine(on_date, datetime.min.time()).replace(tzinfo=UTC)
                 feats = matchup_features(
                     fighter_a_id=fa_id,
                     fighter_b_id=fb_id,

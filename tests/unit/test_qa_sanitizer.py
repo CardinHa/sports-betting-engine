@@ -1,5 +1,4 @@
-from sbx.qa.sanitizer import sanitize, SanitizeResult
-
+from sbx.qa.sanitizer import sanitize
 
 FACTS = {
     "edge": "+7.7%",

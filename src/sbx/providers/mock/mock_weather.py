@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sbx.schemas import GameDTO, WeatherDTO
 
@@ -16,5 +16,5 @@ class MockWeatherProvider:
             precip_prob=(h % 30) / 100.0,
             humidity=40 + (h % 50),
             source="mock",
-            captured_at_utc=datetime.now(tz=timezone.utc),
+            captured_at_utc=datetime.now(tz=UTC),
         )

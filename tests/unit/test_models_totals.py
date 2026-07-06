@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from sbx.models.mlb_totals import MlbTotalsModel
 from sbx.models.mlb_runline import derive_runline_prob
+from sbx.models.mlb_totals import MlbTotalsModel
 
 
 def test_totals_fit_predict():

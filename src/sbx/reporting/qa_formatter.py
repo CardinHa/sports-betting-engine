@@ -6,7 +6,6 @@ from dataclasses import asdict
 from sbx.qa.sanitizer import SanitizeResult
 from sbx.qa.verdict import QAAnswer
 
-
 _SEP = "=" * 70
 _SUB = "-" * 70
 

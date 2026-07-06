@@ -7,7 +7,6 @@ from typing import Literal
 from sbx.qa.external_evaluator import ExternalVerdict
 from sbx.qa.retriever import PickContext
 
-
 Kind = Literal["internal", "external"]
 
 

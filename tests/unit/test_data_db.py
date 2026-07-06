@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sbx.data.db import get_engine, migrate, session_scope
 from sbx.data.schema import Game, Odds, Team
@@ -15,7 +15,7 @@ def test_migrate_creates_tables():
             sport="MLB",
             home_team="NYY",
             away_team="BOS",
-            start_time_utc=datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc),
+            start_time_utc=datetime(2026, 4, 17, 23, 0, tzinfo=UTC),
             status="scheduled",
             source="mock",
         )
@@ -27,7 +27,7 @@ def test_migrate_creates_tables():
             side="home",
             price_american=-140,
             book="mock",
-            captured_at_utc=datetime.now(tz=timezone.utc),
+            captured_at_utc=datetime.now(tz=UTC),
         )
         s.add(o)
     with session_scope() as s:

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Optional
 
 from sbx.core.logging import get_logger
 from sbx.providers.news_rss import NewsItem
@@ -114,7 +113,7 @@ def analyze_fighter_news(
     prompt = _build_prompt(fighter_name, items)
 
     try:
-        from sbx.qa.llm import LLMUnavailable, OllamaClient
+        from sbx.qa.llm import OllamaClient
         if not isinstance(llm, OllamaClient):
             # Stub/mock — return neutral signal without calling
             return FighterNewsSignal(

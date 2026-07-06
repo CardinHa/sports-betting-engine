@@ -1,9 +1,9 @@
-from datetime import date, timedelta
+from datetime import date
 
 from freezegun import freeze_time
 
 from sbx.data.db import migrate, session_scope
-from sbx.data.schema import EvaluationRun, CalibrationPoint
+from sbx.data.schema import CalibrationPoint, EvaluationRun
 from sbx.evaluation.report import build_evaluation_report
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
 from sbx.pipelines.recommend_mlb import recommend_mlb_day

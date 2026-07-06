@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -18,14 +18,14 @@ class _Base(BaseModel):
 
 class GameDTO(_Base):
     sport: Literal["MLB", "NBA", "NFL", "UFC", "Tennis"]
-    ext_id: Optional[str] = None
+    ext_id: str | None = None
     home_team: str
     away_team: str
     start_time_utc: datetime
     status: str = "scheduled"
-    venue: Optional[str] = None
+    venue: str | None = None
     source: str
-    raw: Optional[dict] = None
+    raw: dict | None = None
 
     @field_validator("start_time_utc")
     @classmethod
@@ -36,7 +36,7 @@ class GameDTO(_Base):
 class OddsQuoteDTO(_Base):
     market: Literal["moneyline", "runline", "spread", "total"]
     side: Literal["home", "away", "over", "under"]
-    line: Optional[float] = None
+    line: float | None = None
     price_american: int
     book: str
     captured_at_utc: datetime
@@ -48,11 +48,11 @@ class OddsQuoteDTO(_Base):
 
 
 class WeatherDTO(_Base):
-    temperature_f: Optional[float] = None
-    wind_mph: Optional[float] = None
-    wind_dir_deg: Optional[float] = None
-    precip_prob: Optional[float] = None
-    humidity: Optional[float] = None
+    temperature_f: float | None = None
+    wind_mph: float | None = None
+    wind_dir_deg: float | None = None
+    precip_prob: float | None = None
+    humidity: float | None = None
     source: str
     captured_at_utc: datetime
 
@@ -63,10 +63,10 @@ class WeatherDTO(_Base):
 
 
 class PlayerStatDTO(_Base):
-    ext_id: Optional[str] = None
+    ext_id: str | None = None
     name: str
-    team_code: Optional[str] = None
-    position: Optional[str] = None
+    team_code: str | None = None
+    position: str | None = None
     stat_date: datetime
     stats: dict[str, float] = Field(default_factory=dict)
     source: str
@@ -94,7 +94,7 @@ class RecommendationDTO(_Base):
     sport: str
     market: str
     side: str
-    line: Optional[float] = None
+    line: float | None = None
     price_american: int
     model_prob: float
     market_prob: float
@@ -124,11 +124,11 @@ class RecommendationDTO(_Base):
 class FighterDTO(_Base):
     ext_id: str                       # UFCStats slug
     name: str
-    height_in: Optional[float] = None
-    reach_in: Optional[float] = None
-    stance: Optional[str] = None
-    dob: Optional[datetime] = None
-    weight_class: Optional[str] = None
+    height_in: float | None = None
+    reach_in: float | None = None
+    stance: str | None = None
+    dob: datetime | None = None
+    weight_class: str | None = None
 
 
 class BoutDTO(_Base):
@@ -137,7 +137,7 @@ class BoutDTO(_Base):
     event_date: datetime
     fighter_a: FighterDTO
     fighter_b: FighterDTO
-    weight_class: Optional[str] = None
+    weight_class: str | None = None
     scheduled_rounds: int = 3
     is_title_fight: bool = False
     status: str = "scheduled"
@@ -151,24 +151,24 @@ class BoutDTO(_Base):
 
 class BoutResultDTO(_Base):
     bout_ext_id: str
-    winner_ext_id: Optional[str] = None   # None = draw / NC
-    method: Optional[str] = None          # KO/TKO, SUB, DEC, NC, DQ
-    end_round: Optional[int] = None
-    end_time: Optional[str] = None
+    winner_ext_id: str | None = None   # None = draw / NC
+    method: str | None = None          # KO/TKO, SUB, DEC, NC, DQ
+    end_round: int | None = None
+    end_time: str | None = None
     source: str = "ufcstats"
 
 
 class BoutStatsDTO(_Base):
     bout_ext_id: str
     fighter_ext_id: str
-    sig_strikes_landed: Optional[int] = None
-    sig_strikes_attempted: Optional[int] = None
-    total_strikes_landed: Optional[int] = None
-    takedowns_landed: Optional[int] = None
-    takedowns_attempted: Optional[int] = None
-    sub_attempts: Optional[int] = None
-    knockdowns: Optional[int] = None
-    ctrl_seconds: Optional[int] = None
+    sig_strikes_landed: int | None = None
+    sig_strikes_attempted: int | None = None
+    total_strikes_landed: int | None = None
+    takedowns_landed: int | None = None
+    takedowns_attempted: int | None = None
+    sub_attempts: int | None = None
+    knockdowns: int | None = None
+    ctrl_seconds: int | None = None
 
 
 class GameResultDTO(_Base):
@@ -177,6 +177,6 @@ class GameResultDTO(_Base):
     away_score: int
     status: Literal["final", "postponed", "suspended"]
     source: str
-    innings_played: Optional[float] = None
-    home_team: Optional[str] = None
-    away_team: Optional[str] = None
+    innings_played: float | None = None
+    home_team: str | None = None
+    away_team: str | None = None
