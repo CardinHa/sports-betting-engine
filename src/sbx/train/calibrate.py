@@ -24,3 +24,16 @@ class IsotonicCalibrator:
         if self._iso is None:
             raise RuntimeError("IsotonicCalibrator must be fit before calling predict()")
         return np.clip(self._iso.predict(raw_probs), 0.0, 1.0)
+
+    def thresholds(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return the fitted (x_thresholds, y_thresholds) arrays.
+
+        These fully determine the isotonic step function under sklearn's
+        ``out_of_bounds="clip"`` policy: piecewise-linear interpolation
+        between the thresholds, clamped to the boundary values outside the
+        fitted range. Used by ``sbx.models.registry`` to serialize the
+        calibrator as plain JSON instead of a pickle blob.
+        """
+        if self._iso is None:
+            raise RuntimeError("IsotonicCalibrator must be fit before calling thresholds()")
+        return self._iso.X_thresholds_, self._iso.y_thresholds_

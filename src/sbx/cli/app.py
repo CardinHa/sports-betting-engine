@@ -1218,6 +1218,37 @@ def bankroll_cmd(
 history_app = typer.Typer(help="Browse historical data.")
 app.add_typer(history_app, name="history")
 
+models_app = typer.Typer(help="Manage LightGBM model artifacts.")
+app.add_typer(models_app, name="models")
+
+
+@models_app.command("migrate")
+def models_migrate_cmd() -> None:
+    """Convert legacy .pkl model artifacts to the native text/JSON format.
+
+    Writes the native files (LightGBM text model + JSON calibrator/meta)
+    alongside each existing .pkl — nothing is deleted. Once you've confirmed
+    the migrated artifacts load and recommend correctly, delete the .pkl
+    files manually.
+    """
+    _setup()
+    from sbx.models.registry import _MODELS_DIR, migrate_all_artifacts
+
+    console.print(f"Scanning {_MODELS_DIR} for legacy .pkl artifacts...")
+    results = migrate_all_artifacts()
+    if not results:
+        console.print("[green]Nothing to migrate[/] — no legacy .pkl artifacts found.")
+        return
+    for version, actions in results.items():
+        console.print(f"\n[bold]{version}[/bold]")
+        for action in actions:
+            console.print(f"  [green]OK[/] {action}")
+    total = sum(len(a) for a in results.values())
+    console.print(
+        f"\n[green]Done.[/] {total} artifact(s) migrated across {len(results)} model version(s). "
+        f"Original .pkl files left in place — delete manually once verified."
+    )
+
 
 @history_app.command("parlays")
 def history_parlays(last: int = typer.Option(20, "--last", help="Show last N parlays")) -> None:

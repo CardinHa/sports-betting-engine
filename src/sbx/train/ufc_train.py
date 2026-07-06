@@ -10,10 +10,8 @@ Chronological 60/20/20 split, no random k-fold.
 from __future__ import annotations
 
 import json
-import pickle
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -22,12 +20,12 @@ from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
 from sbx.data.schema import Bout, BoutResult
 from sbx.features.ufc_matchup import UFC_FEATURE_KEYS, matchup_features
+from sbx.models.registry import _MODELS_DIR, save_method, save_moneyline
 from sbx.train.promotion import PromotionGate
 
 log = get_logger(__name__)
 
 _MIN_ROWS = 75
-_MODELS_DIR = Path("models")
 
 # Method-of-victory class mapping. NC/DQ/OVERTURNED are excluded from training.
 _METHOD_CLASSES: dict[str, int] = {"KO/TKO": 0, "SUB": 1, "DEC": 2}
@@ -311,14 +309,10 @@ def train_ufc_lgbm(
     artifact_dir = _MODELS_DIR / model_version
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
-    ml_path = artifact_dir / "moneyline.pkl"
-    with open(ml_path, "wb") as f:
-        pickle.dump({
-            "model": model,
-            "calibrator": calibrator,
-            "medians": medians,
-            "feature_keys": UFC_FEATURE_KEYS,
-        }, f)
+    save_moneyline(
+        model_version, model=model, calibrator=calibrator,
+        medians=medians, feature_keys=UFC_FEATURE_KEYS,
+    )
 
     metrics_with_range = {
         **result.moneyline_metrics,
@@ -496,14 +490,10 @@ def train_ufc_mov_lgbm(
     artifact_dir = _MODELS_DIR / model_version
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(artifact_dir / "method.pkl", "wb") as f:
-        pickle.dump({
-            "model": model,
-            "calibrators": calibrators,
-            "medians": medians,
-            "feature_keys": UFC_FEATURE_KEYS,
-            "method_names": _METHOD_NAMES,
-        }, f)
+    save_method(
+        model_version, model=model, calibrators=calibrators,
+        medians=medians, feature_keys=UFC_FEATURE_KEYS, method_names=_METHOD_NAMES,
+    )
 
     # Merge MoV metrics into existing metadata.json if present
     meta_path = artifact_dir / "metadata.json"

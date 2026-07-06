@@ -195,13 +195,10 @@ def _build_rec(
 
 
 def _load_mov_artifact(model_version: str) -> dict | None:
-    """Load method.pkl artifact. Returns None if not yet trained."""
-    mov_path = _MODELS_DIR / model_version / "method.pkl"
-    if not mov_path.exists():
-        return None
-    import pickle as _pkl
-    with open(mov_path, "rb") as f:
-        return _pkl.load(f)
+    """Load the method-of-victory artifact (native or legacy pickle format).
+    Returns None if not yet trained."""
+    from sbx.models.registry import load_method
+    return load_method(model_version)
 
 
 def _predict_mov(artifact: dict, X: np.ndarray) -> dict[str, float]:
