@@ -1,6 +1,4 @@
-from datetime import date, datetime, timezone
-
-import pytest
+from datetime import UTC, date
 
 from sbx.core.config import get_settings
 from sbx.providers.base import (
@@ -21,7 +19,7 @@ def test_register_default_providers_returns_mocks_when_use_mocks_true():
     assert len(games) >= 1
     for g in games:
         assert g.sport == "MLB"
-        assert g.start_time_utc.tzinfo == timezone.utc
+        assert g.start_time_utc.tzinfo == UTC
 
 
 def test_register_default_providers_returns_real_when_use_mocks_false(monkeypatch):

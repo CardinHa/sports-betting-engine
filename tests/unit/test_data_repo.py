@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sbx.data.db import migrate, session_scope
 from sbx.data.repo import (
@@ -22,7 +22,7 @@ def test_upsert_team_idempotent():
 
 def test_upsert_game_and_lookup():
     migrate()
-    start = datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 4, 17, 23, 0, tzinfo=UTC)
     with session_scope() as s:
         upsert_team(s, code="NYY", league="MLB", name="Yankees")
         upsert_team(s, code="BOS", league="MLB", name="Red Sox")
@@ -45,7 +45,7 @@ def test_upsert_game_and_lookup():
 
 def test_upsert_odds_appends_history():
     migrate()
-    start = datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 4, 17, 23, 0, tzinfo=UTC)
     with session_scope() as s:
         upsert_team(s, code="NYY", league="MLB", name="Yankees")
         upsert_team(s, code="BOS", league="MLB", name="Red Sox")
@@ -65,13 +65,14 @@ def test_upsert_odds_appends_history():
 
 
 def test_upsert_actual_result_idempotent():
+    from datetime import datetime
+
     from sbx.data.db import migrate, session_scope
     from sbx.data.repo import upsert_actual_result, upsert_game, upsert_team
     from sbx.data.schema import ActualResult
-    from datetime import datetime, timezone
 
     migrate()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     with session_scope() as s:
         upsert_team(s, code="NYY", league="MLB", name="Yankees")
         upsert_team(s, code="BOS", league="MLB", name="Red Sox")

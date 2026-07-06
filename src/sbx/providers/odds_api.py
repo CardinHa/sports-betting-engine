@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
-from typing import Iterable
+from datetime import UTC, date, datetime, timedelta
 
 from sbx.core.logging import get_logger
 from sbx.providers._http import get_json
@@ -189,7 +188,7 @@ class OddsApiProvider:
         if not self.api_key or not games:
             return {}
         events = _fetch_events(self.sport_key, self.api_key, self.markets)
-        captured = datetime.now(tz=timezone.utc)
+        captured = datetime.now(tz=UTC)
         # Index our games by (home, away) prefix so we can match OddsAPI events.
         by_match: dict[tuple[str, str], str] = {}
         for g in games:
@@ -340,7 +339,7 @@ class TennisOddsApiProvider:
         if not self.api_key or not games:
             return {}
         events = self._fetch_all_events()
-        captured = datetime.now(tz=timezone.utc)
+        captured = datetime.now(tz=UTC)
         wanted: set[str] = {g.ext_id for g in games if g.ext_id}
         out: dict[str, list[OddsQuoteDTO]] = {}
         for _, ev in events:

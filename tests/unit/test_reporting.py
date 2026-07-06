@@ -1,4 +1,4 @@
-from sbx.reporting.formatter import format_recommendation_text, format_recommendation_json
+from sbx.reporting.formatter import format_recommendation_json, format_recommendation_text
 
 
 def _make_rec_dict():
@@ -40,11 +40,12 @@ def test_format_json_round_trips():
 
 
 def test_format_evaluation_text():
+    from datetime import date
+
     from sbx.evaluation.grader import GradeResult
     from sbx.evaluation.metrics import CalibrationBin, HitRateRow, RoiResult
     from sbx.evaluation.report import EvaluationReport
     from sbx.reporting.formatter import format_evaluation_text
-    from datetime import date
 
     report = EvaluationReport(
         date_from=date(2026, 4, 1),

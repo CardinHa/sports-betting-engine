@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
-from typing import Any
+from datetime import UTC, date, datetime
 
 import numpy as np
 
@@ -62,8 +61,8 @@ def load_ufc_training_data(date_from: date, date_to: date) -> list[dict]:
     """Load completed bouts with computed features for training."""
     from sqlalchemy import select
 
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC)
 
     rows: list[dict] = []
     with session_scope() as s:
@@ -175,7 +174,7 @@ def tune_ufc_lgbm(
     train_ds = lgb.Dataset(X_train, label=y_train, feature_name=UFC_FEATURE_KEYS, free_raw_data=False)
     val_ds = lgb.Dataset(X_val, label=y_val, reference=train_ds, free_raw_data=False)
 
-    def objective(trial: "optuna.Trial") -> float:
+    def objective(trial: optuna.Trial) -> float:
         params = {
             "objective": "binary",
             "metric": "binary_logloss",
@@ -324,7 +323,7 @@ def train_ufc_lgbm(
     metadata = {
         "model_version": model_version,
         "sport": "UFC",
-        "created_at_utc": datetime.now(tz=timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(tz=UTC).isoformat(),
         "feature_keys": UFC_FEATURE_KEYS,
         "medians": medians,
         "moneyline_metrics": metrics_with_range,
@@ -351,8 +350,8 @@ def load_ufc_mov_training_data(date_from: date, date_to: date) -> list[dict]:
     """
     from sqlalchemy import select
 
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC)
 
     rows: list[dict] = []
     with session_scope() as s:

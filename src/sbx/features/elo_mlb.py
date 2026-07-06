@@ -11,10 +11,8 @@ Current TeamElo is used for upcoming games.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
-import numpy as np
 from sqlalchemy import select
 
 from sbx.core.logging import get_logger
@@ -83,8 +81,8 @@ def compute_all_team_elo(verbose: bool = True) -> dict[str, float]:
         elos: dict[str, float] = {}
         counts: dict[str, int] = {}
         peak: dict[str, float] = {}
-        prev_season: Optional[int] = None
-        now = datetime.now(tz=timezone.utc)
+        prev_season: int | None = None
+        now = datetime.now(tz=UTC)
         snapshots: list[dict] = []
 
         for game, result in games:

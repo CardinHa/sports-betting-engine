@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sbx.schemas import GameDTO, OddsQuoteDTO
 
@@ -13,7 +13,7 @@ def _seeded_bias(ext_id: str) -> float:
 
 class MockOddsProvider:
     def fetch_odds(self, games: list[GameDTO]) -> dict[str, list[OddsQuoteDTO]]:
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         out: dict[str, list[OddsQuoteDTO]] = {}
         for g in games:
             if not g.ext_id:

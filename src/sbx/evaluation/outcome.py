@@ -19,13 +19,9 @@ def is_moneyline_official(
     ``innings_played is None`` means legacy pre-migration rows with no
     innings data — treated as complete (status="final" is trusted as-is).
     """
-    if innings_played is None:
+    if innings_played is None or innings_played >= 5.0:
         return True
-    if innings_played >= 5.0:
-        return True
-    if innings_played >= 4.5 and home_score > away_score:
-        return True
-    return False
+    return innings_played >= 4.5 and home_score > away_score
 
 
 def determine_outcome(
@@ -69,10 +65,7 @@ def determine_outcome(
     if market == "runline":
         rl = line if line is not None else -1.5
         diff = home_score - away_score
-        if side == "home":
-            margin = diff + rl
-        else:
-            margin = -diff + abs(rl)
+        margin = diff + rl if side == "home" else -diff + abs(rl)
         if margin == 0:
             return "push"
         return "hit" if margin > 0 else "miss"

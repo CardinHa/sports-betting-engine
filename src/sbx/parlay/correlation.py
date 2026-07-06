@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 import yaml
 
@@ -16,7 +16,7 @@ class CorrelationTable:
     pairs: dict[tuple[str, str], float]
 
     @classmethod
-    def load(cls, path: Path) -> "CorrelationTable":
+    def load(cls, path: Path) -> CorrelationTable:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         pairs: dict[tuple[str, str], float] = {}
         for entry in data.get("pairs", []):
@@ -27,7 +27,7 @@ class CorrelationTable:
         return cls(pairs=pairs)
 
     @classmethod
-    def load_default(cls) -> "CorrelationTable":
+    def load_default(cls) -> CorrelationTable:
         return cls.load(Path("data/static/mlb_correlation.yaml"))
 
     def rho(self, m1: str, s1: str, m2: str, s2: str) -> float:

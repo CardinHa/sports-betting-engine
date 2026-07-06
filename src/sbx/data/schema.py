@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 from sqlalchemy import (
     JSON,
@@ -24,18 +23,18 @@ class Team(Base):
     code: Mapped[str] = mapped_column(String(64), primary_key=True)
     league: Mapped[str] = mapped_column(String(16), index=True)
     name: Mapped[str] = mapped_column(String(128))
-    venue: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class Player(Base):
     __tablename__ = "players"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    ext_id: Mapped[Optional[str]] = mapped_column(String(32), index=True, nullable=True)
+    ext_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(64))
-    team_code: Mapped[Optional[str]] = mapped_column(String(8), index=True, nullable=True)
-    position: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
-    bats: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
-    throws: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    team_code: Mapped[str | None] = mapped_column(String(8), index=True, nullable=True)
+    position: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    bats: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    throws: Mapped[str | None] = mapped_column(String(2), nullable=True)
 
 
 class Fighter(Base):
@@ -51,11 +50,11 @@ class Fighter(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ext_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(128))
-    height_in: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    reach_in: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    stance: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    dob: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    weight_class: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    height_in: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reach_in: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stance: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    dob: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    weight_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class Bout(Base):
@@ -67,7 +66,7 @@ class Bout(Base):
     event_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     fighter_a_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
     fighter_b_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
-    weight_class: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    weight_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
     scheduled_rounds: Mapped[int] = mapped_column(Integer, default=3)
     is_title_fight: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="scheduled")
@@ -81,10 +80,10 @@ class BoutResult(Base):
     bout_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("bouts.id", ondelete="CASCADE"), unique=True, index=True
     )
-    winner_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("fighters.id"), nullable=True)
-    method: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    end_round: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    end_time: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    winner_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("fighters.id"), nullable=True)
+    method: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    end_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end_time: Mapped[str | None] = mapped_column(String(16), nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="ufcstats")
 
 
@@ -94,14 +93,14 @@ class BoutStats(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bout_id: Mapped[int] = mapped_column(Integer, ForeignKey("bouts.id", ondelete="CASCADE"), index=True)
     fighter_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
-    sig_strikes_landed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    sig_strikes_attempted: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    total_strikes_landed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    takedowns_landed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    takedowns_attempted: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    sub_attempts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    knockdowns: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    ctrl_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sig_strikes_landed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sig_strikes_attempted: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_strikes_landed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    takedowns_landed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    takedowns_attempted: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sub_attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    knockdowns: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ctrl_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     __table_args__ = (UniqueConstraint("bout_id", "fighter_id", name="uq_bout_stats"),)
 
 
@@ -137,15 +136,15 @@ class Game(Base):
     __tablename__ = "games"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     sport: Mapped[str] = mapped_column(String(16), index=True)
-    ext_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    ext_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     home_team: Mapped[str] = mapped_column(String(64), ForeignKey("teams.code"))
     away_team: Mapped[str] = mapped_column(String(64), ForeignKey("teams.code"))
     start_time_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     status: Mapped[str] = mapped_column(String(16), default="scheduled")
-    venue: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source: Mapped[str] = mapped_column(String(32))
-    raw: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    odds: Mapped[list["Odds"]] = relationship(back_populates="game", cascade="all, delete-orphan")
+    raw: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    odds: Mapped[list[Odds]] = relationship(back_populates="game", cascade="all, delete-orphan")
 
 
 class Odds(Base):
@@ -154,7 +153,7 @@ class Odds(Base):
     game_id: Mapped[int] = mapped_column(Integer, ForeignKey("games.id", ondelete="CASCADE"), index=True)
     market: Mapped[str] = mapped_column(String(16))
     side: Mapped[str] = mapped_column(String(16))
-    line: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    line: Mapped[float | None] = mapped_column(Float, nullable=True)
     price_american: Mapped[int] = mapped_column(Integer)
     book: Mapped[str] = mapped_column(String(16))
     captured_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -165,11 +164,11 @@ class Weather(Base):
     __tablename__ = "weather"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     game_id: Mapped[int] = mapped_column(Integer, ForeignKey("games.id"), unique=True)
-    temperature_f: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    wind_mph: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    wind_dir_deg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    precip_prob: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    humidity: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    temperature_f: Mapped[float | None] = mapped_column(Float, nullable=True)
+    wind_mph: Mapped[float | None] = mapped_column(Float, nullable=True)
+    wind_dir_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    precip_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
+    humidity: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String(16))
     captured_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -202,7 +201,7 @@ class ModelArtifact(Base):
     market: Mapped[str] = mapped_column(String(16), index=True)
     version: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(16))
-    metrics_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    metrics_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     artifact_path: Mapped[str] = mapped_column(String(256))
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     __table_args__ = (UniqueConstraint("sport", "market", "version", name="uq_model_version"),)
@@ -215,7 +214,7 @@ class Recommendation(Base):
     sport: Mapped[str] = mapped_column(String(8), index=True)
     market: Mapped[str] = mapped_column(String(16))
     side: Mapped[str] = mapped_column(String(16))
-    line: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    line: Mapped[float | None] = mapped_column(Float, nullable=True)
     price_american: Mapped[int] = mapped_column(Integer)
     model_prob: Mapped[float] = mapped_column(Float)
     market_prob: Mapped[float] = mapped_column(Float)
@@ -229,11 +228,11 @@ class Recommendation(Base):
     risk_score: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(16), default="proposed")
     model_version: Mapped[str] = mapped_column(String(32))
-    rationale_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    rationale_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    result: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
-    realized_units: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    graded_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    realized_units: Mapped[float | None] = mapped_column(Float, nullable=True)
+    graded_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ActualResult(Base):
@@ -247,18 +246,18 @@ class ActualResult(Base):
     source: Mapped[str] = mapped_column(String(16))
     # 9.0 = full regulation, 8.5 = top-9 done & home leading & didn't bat,
     # <8.5 = shortened → void at grade time. None on legacy rows.
-    innings_played: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    innings_played: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class CliAction(Base):
     __tablename__ = "cli_actions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     command: Mapped[str] = mapped_column(String(64))
-    args_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    args_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     started_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    ended_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    ok: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    error: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    ended_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ok: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
 
 class EvaluationRun(Base):
@@ -267,16 +266,16 @@ class EvaluationRun(Base):
     sport: Mapped[str] = mapped_column(String(8), index=True)
     date_from: Mapped[datetime] = mapped_column(DateTime)
     date_to: Mapped[datetime] = mapped_column(DateTime)
-    model_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     total_recs: Mapped[int] = mapped_column(Integer)
     total_graded: Mapped[int] = mapped_column(Integer)
-    brier_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    hit_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    roi_flat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    roi_tiered: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    metrics_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    brier_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hit_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    roi_flat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    roi_tiered: Mapped[float | None] = mapped_column(Float, nullable=True)
+    metrics_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    calibration_points: Mapped[list["CalibrationPoint"]] = relationship(
+    calibration_points: Mapped[list[CalibrationPoint]] = relationship(
         back_populates="eval_run", cascade="all, delete-orphan"
     )
 
@@ -300,7 +299,7 @@ class Parlay(Base):
     template: Mapped[str] = mapped_column(String(16))
     num_legs: Mapped[int] = mapped_column(Integer)
     joint_prob: Mapped[float] = mapped_column(Float)
-    market_joint_prob: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    market_joint_prob: Mapped[float | None] = mapped_column(Float, nullable=True)
     corr_adjustment: Mapped[float] = mapped_column(Float)
     payout_decimal: Mapped[float] = mapped_column(Float)
     suggested_units: Mapped[float] = mapped_column(Float)
@@ -308,20 +307,20 @@ class Parlay(Base):
     confidence: Mapped[float] = mapped_column(Float)
     tier: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16), default="proposed")
-    result: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
-    realized_units: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    realized_payout: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    result: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    realized_units: Mapped[float | None] = mapped_column(Float, nullable=True)
+    realized_payout: Mapped[float | None] = mapped_column(Float, nullable=True)
     # The decimal odds actually paid at grading time. Equal to ``payout_decimal``
     # (the pregame quote) when every leg hits outright; when one or more legs
     # push/void, books drop those legs and re-price the parlay to the product
     # of the surviving legs' decimal odds — this column records that reduced
     # price so it's auditable separately from the original quote. None until
     # graded.
-    graded_payout_decimal: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    graded_payout_decimal: Mapped[float | None] = mapped_column(Float, nullable=True)
     model_version: Mapped[str] = mapped_column(String(32))
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    graded_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    legs: Mapped[list["ParlayLeg"]] = relationship(back_populates="parlay", cascade="all, delete-orphan")
+    graded_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    legs: Mapped[list[ParlayLeg]] = relationship(back_populates="parlay", cascade="all, delete-orphan")
 
 
 class RegradeAudit(Base):
@@ -339,8 +338,8 @@ class RegradeAudit(Base):
     table_name: Mapped[str] = mapped_column(String(32), index=True)
     record_id: Mapped[int] = mapped_column(Integer, index=True)
     field: Mapped[str] = mapped_column(String(32))
-    old_value: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    new_value: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    old_value: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    new_value: Mapped[str | None] = mapped_column(String(64), nullable=True)
     regraded_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 

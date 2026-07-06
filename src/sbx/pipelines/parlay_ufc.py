@@ -10,7 +10,7 @@ UFC parlays differ from MLB in:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
@@ -57,7 +57,7 @@ def build_ufc_parlays_for_date(on_date: date) -> UfcParlayPipelineResult:
     # UFC bouts on same card are independent — use conservative correlation table
     # (all pairs near 0 correlation since different fights don't share outcomes)
     table = CorrelationTable.load_default()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
 
     with session_scope() as s:
         recs = list_approved_recs_for_date(s, on_date, sport="UFC")

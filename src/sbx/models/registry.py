@@ -80,11 +80,11 @@ class NativeIsotonicCalibrator:
         return {"x_thresholds": self._x.tolist(), "y_thresholds": self._y.tolist()}
 
     @classmethod
-    def from_json_dict(cls, d: dict[str, Any]) -> "NativeIsotonicCalibrator":
+    def from_json_dict(cls, d: dict[str, Any]) -> NativeIsotonicCalibrator:
         return cls(d["x_thresholds"], d["y_thresholds"])
 
     @classmethod
-    def from_fitted(cls, calibrator: Any) -> "NativeIsotonicCalibrator":
+    def from_fitted(cls, calibrator: Any) -> NativeIsotonicCalibrator:
         """Build from any object exposing ``.thresholds()`` (duck-typed —
         matches both ``sbx.train.calibrate.IsotonicCalibrator`` and this
         class itself, so a loaded artifact can be re-saved losslessly)."""

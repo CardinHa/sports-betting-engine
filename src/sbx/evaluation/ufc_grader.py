@@ -12,7 +12,7 @@ Grading rules (moneyline only):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from difflib import get_close_matches
 
 from sqlalchemy import select
@@ -44,9 +44,9 @@ def _name_to_fighter_id(name: str, name_map: dict[str, int]) -> int | None:
 
 def grade_ufc_recommendations(date_from: date, date_to: date) -> UfcGradeResult:
     result = UfcGradeResult()
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc) + timedelta(days=1)
-    now = datetime.now(tz=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC) + timedelta(days=1)
+    now = datetime.now(tz=UTC)
 
     with session_scope() as s:
         # Fighter name lookup

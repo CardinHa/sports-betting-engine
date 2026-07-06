@@ -5,9 +5,9 @@ from freezegun import freeze_time
 
 from sbx.data.db import migrate, reset_engine_for_tests, session_scope
 from sbx.data.schema import Parlay, Recommendation
+from sbx.evaluation.grader import grade_recommendations
 from sbx.evaluation.parlay_grader import grade_parlays
 from sbx.evaluation.report import build_evaluation_report
-from sbx.evaluation.grader import grade_recommendations
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
 from sbx.pipelines.parlay_mlb import build_parlays_for_date
 from sbx.pipelines.recommend_mlb import recommend_mlb_day
@@ -45,7 +45,7 @@ def test_parlay_grading_full_flow(tmp_path, monkeypatch):
             assert p.realized_payout is not None
             assert p.graded_at_utc is not None
             # Sanity check math against leg results
-            leg_recs = [s.get(Recommendation, l.recommendation_id) for l in p.legs]
+            leg_recs = [s.get(Recommendation, leg.recommendation_id) for leg in p.legs]
             outcomes = [r.result for r in leg_recs]
             if "miss" in outcomes:
                 assert p.result == "miss"

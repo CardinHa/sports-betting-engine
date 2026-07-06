@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import time
 from pathlib import Path
@@ -21,10 +22,8 @@ class DiskCache:
             return None
         age = time.time() - p.stat().st_mtime
         if age > (ttl if ttl is not None else self.default_ttl):
-            try:
+            with contextlib.suppress(OSError):
                 p.unlink()
-            except OSError:
-                pass
             return None
         return p.read_bytes()
 

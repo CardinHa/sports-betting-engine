@@ -10,7 +10,6 @@ from sbx.providers.odds_api import (
     TennisOddsApiResultsProvider,
 )
 
-
 _NBA_SCORES = [
     {
         "id": "abc123",

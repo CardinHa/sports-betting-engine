@@ -35,9 +35,7 @@ Feature keys (prefix "a_" = fighter_a, "b_" = fighter_b):
 """
 from __future__ import annotations
 
-import math
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime
 
 from sqlalchemy import func, select
 
@@ -53,7 +51,7 @@ _STREAK_CAP = 10       # cap consecutive-win streak feature
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _safe_div(a: Optional[float], b: Optional[float], default: float = 0.0) -> float:
+def _safe_div(a: float | None, b: float | None, default: float = 0.0) -> float:
     if a is None or b is None or b == 0:
         return default
     return a / b
@@ -144,7 +142,7 @@ def _career_bout_count(fighter_id: int, before: datetime) -> int:
         ) or 0
 
 
-def _last_bout_date(fighter_id: int, before: datetime) -> Optional[datetime]:
+def _last_bout_date(fighter_id: int, before: datetime) -> datetime | None:
     with session_scope() as s:
         bout = s.scalar(
             select(Bout)
@@ -328,7 +326,7 @@ def matchup_features(
     last_a = _last_bout_date(fighter_a_id, bout_date)
     last_b = _last_bout_date(fighter_b_id, bout_date)
 
-    def rest_days(last: Optional[datetime]) -> float:
+    def rest_days(last: datetime | None) -> float:
         if last is None:
             return 365.0  # debut / long layoff — conservative signal
         delta = (bout_date - last).days

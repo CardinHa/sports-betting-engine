@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sbx.core.errors import ProviderError
 from sbx.core.logging import get_logger
@@ -31,7 +31,7 @@ def ingest_results_for_sport(sport: str, on_date: date) -> ResultsIngestResult:
     game_results = prov.fetch_results(on_date)
     log.info("results_fetched", sport=sport, date=on_date.isoformat(), count=len(game_results))
 
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     with session_scope() as s:
         for gr in game_results:
             game = get_game_by_ext_id(s, gr.ext_id)

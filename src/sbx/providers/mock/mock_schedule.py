@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+from datetime import UTC, date, datetime, time
 
 from sbx.schemas import GameDTO
 
@@ -17,7 +17,7 @@ class MockScheduleProvider:
     def fetch_schedule(self, on_date: date) -> list[GameDTO]:
         out: list[GameDTO] = []
         for i, (home, away, venue) in enumerate(_MOCK_MATCHUPS):
-            start = datetime.combine(on_date, time(19 + (i % 3), 10, tzinfo=timezone.utc))
+            start = datetime.combine(on_date, time(19 + (i % 3), 10, tzinfo=UTC))
             out.append(
                 GameDTO(
                     sport="MLB",

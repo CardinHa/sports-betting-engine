@@ -1,4 +1,4 @@
-from sbx.parlay.builder import build_parlays, LegCandidate, ParlayTemplate
+from sbx.parlay.builder import LegCandidate, ParlayTemplate, build_parlays
 from sbx.parlay.correlation import CorrelationTable
 
 
@@ -22,7 +22,7 @@ def test_conservative_template_two_legs_all_high():
     p = parlays[0]
     assert p.template == "conservative"
     assert p.num_legs == 2
-    assert set(l.game_id for l in p.legs) == {1, 2}
+    assert {leg.game_id for leg in p.legs} == {1, 2}
 
 
 def test_no_duplicate_game_in_one_parlay():
@@ -34,7 +34,7 @@ def test_no_duplicate_game_in_one_parlay():
     table = CorrelationTable(pairs={})
     parlays = build_parlays(legs, templates=[ParlayTemplate.CONSERVATIVE], table=table)
     for p in parlays:
-        assert len(set(l.game_id for l in p.legs)) == p.num_legs
+        assert len({leg.game_id for leg in p.legs}) == p.num_legs
 
 
 def test_joint_prob_uses_correlation_table():
@@ -79,7 +79,7 @@ def test_no_duplicate_legsets_across_templates():
         templates=[ParlayTemplate.CONSERVATIVE, ParlayTemplate.BALANCED, ParlayTemplate.AGGRESSIVE],
         table=table,
     )
-    legsets = [frozenset(l.recommendation_id for l in p.legs) for p in parlays]
+    legsets = [frozenset(leg.recommendation_id for leg in p.legs) for p in parlays]
     assert len(legsets) == len(set(legsets)), f"duplicate leg-sets found: {legsets}"
     # First-match-wins: this leg-set should appear under conservative, not balanced.
     assert parlays[0].template == "conservative"

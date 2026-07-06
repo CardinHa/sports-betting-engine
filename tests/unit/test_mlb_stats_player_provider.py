@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from sbx.providers import mlb_stats_player as mod
 
 # ---------------------------------------------------------------------------
@@ -129,7 +127,7 @@ def _make_fake_get_json(sp_id: int = 660271, rp_ids: list[int] | None = None):
     rp_ids = rp_ids or [650556]
 
     def fake(url: str, *, params=None, cache_dir=None, ttl=900.0) -> dict:
-        if "/teams" in url and f"/teams/" not in url.split("statsapi.mlb.com")[1]:
+        if "/teams" in url and "/teams/" not in url.split("statsapi.mlb.com")[1]:
             # /api/v1/teams — team lookup
             return _TEAMS
         if "/roster" in url:

@@ -1,9 +1,6 @@
 import pytest
 
 from sbx.evaluation.metrics import (
-    CalibrationBin,
-    HitRateRow,
-    RoiResult,
     brier_score,
     hit_rate_breakdown,
     reliability_curve,

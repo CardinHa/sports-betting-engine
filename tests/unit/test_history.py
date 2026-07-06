@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sbx.data.db import migrate, session_scope
 from sbx.data.repo import upsert_game, upsert_team
@@ -8,7 +8,7 @@ from sbx.history import hit_rate_for_market
 
 def test_hit_rate_basic():
     migrate()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     with session_scope() as s:
         upsert_team(s, code="NYY", league="MLB", name="Yankees")
         upsert_team(s, code="BOS", league="MLB", name="Red Sox")
@@ -44,7 +44,7 @@ def test_hit_rate_last_n_orders_by_graded_at_desc():
     """`last_n` must mean "last N *graded*" (ORDER BY graded_at_utc DESC),
     not an arbitrary DB-order slice."""
     migrate()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     # Oldest-graded row is a miss; the three most-recently-graded are hits.
     results = ["miss", "hit", "hit", "hit"]
     with session_scope() as s:
@@ -74,7 +74,7 @@ def test_hit_rate_last_n_orders_by_graded_at_desc():
 def test_hit_rate_accepts_caller_session():
     """Passing an existing session must reuse it rather than opening a new one."""
     migrate()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     with session_scope() as s:
         upsert_team(s, code="NYY", league="MLB", name="Yankees")
         upsert_team(s, code="BOS", league="MLB", name="Red Sox")

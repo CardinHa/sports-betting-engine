@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from sbx.features.rolling import ewma, rolling_rate

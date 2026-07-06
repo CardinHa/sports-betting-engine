@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -18,12 +18,13 @@ def _seed_game_and_recs(
     unless a per-leg override is more useful for the test (pass a single game
     per leg to vary prices, as the reduced-payout tests below do).
     """
-    now = datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 4, 17, 23, 0, tzinfo=UTC)
     g = Game(
         sport="MLB", home_team=f"H{game_idx}", away_team=f"A{game_idx}",
         start_time_utc=now, status="scheduled", source="mock",
     )
-    s.add(g); s.flush()
+    s.add(g)
+    s.flush()
     rec_ids = []
     for outcome in leg_outcomes:
         r = Recommendation(
@@ -35,14 +36,15 @@ def _seed_game_and_recs(
             model_version="test", created_at_utc=now,
             result=outcome, realized_units=0.0, graded_at_utc=now,
         )
-        s.add(r); s.flush()
+        s.add(r)
+        s.flush()
         rec_ids.append(r.id)
     return g.id, rec_ids
 
 
 def _seed_parlay(s, *, rec_ids: list[int], payout_decimal: float = 3.9,
                  suggested_units: float = 0.75, suggested_stake: float = 7.5) -> int:
-    now = datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 4, 17, 23, 0, tzinfo=UTC)
     p = Parlay(
         sport="MLB", template="conservative", num_legs=len(rec_ids),
         joint_prob=0.37, market_joint_prob=0.35, corr_adjustment=0.02,
@@ -50,7 +52,8 @@ def _seed_parlay(s, *, rec_ids: list[int], payout_decimal: float = 3.9,
         suggested_stake=suggested_stake, confidence=72.0, tier="High",
         status="proposed", model_version="test", created_at_utc=now,
     )
-    s.add(p); s.flush()
+    s.add(p)
+    s.flush()
     for i, rid in enumerate(rec_ids):
         s.add(ParlayLeg(parlay_id=p.id, recommendation_id=rid, leg_order=i))
     s.flush()
@@ -112,10 +115,11 @@ def test_grade_parlays_unsettled_leg_is_skipped(tmp_path, monkeypatch):
     with session_scope() as s:
         _, r1 = _seed_game_and_recs(s, game_idx=1, leg_outcomes=["hit"])
         # second leg's rec has result=None (not yet graded)
-        now = datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 4, 17, 23, 0, tzinfo=UTC)
         g = Game(sport="MLB", home_team="H2", away_team="A2",
                  start_time_utc=now, status="scheduled", source="mock")
-        s.add(g); s.flush()
+        s.add(g)
+        s.flush()
         r = Recommendation(
             game_id=g.id, sport="MLB", market="moneyline", side="home",
             price_american=-150, model_prob=0.6, market_prob=0.55,
@@ -124,7 +128,8 @@ def test_grade_parlays_unsettled_leg_is_skipped(tmp_path, monkeypatch):
             tier="High", risk_score=0.3, status="proposed",
             model_version="test", created_at_utc=now, result=None,
         )
-        s.add(r); s.flush()
+        s.add(r)
+        s.flush()
         pid = _seed_parlay(s, rec_ids=r1 + [r.id])
 
     result = grade_parlays(date(2026, 4, 17), date(2026, 4, 18))

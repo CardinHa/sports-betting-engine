@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
-from math import exp, lgamma, log as _log
+from datetime import UTC, date, datetime
+from math import exp, lgamma
+from math import log as _log
 
 import numpy as np
 from sqlalchemy import delete, select
 
+from sbx.bankroll import effective_bankroll
 from sbx.confidence import ConfidenceInput, compute_confidence, price_uncertainty_width, tier_label
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
@@ -23,11 +25,10 @@ from sbx.edge.value import ValueResult
 from sbx.features.pipeline import build_features
 from sbx.history import HitRate, hit_rate_for_market
 from sbx.models.mlb_moneyline import MlbMoneylineModel
-from sbx.models.mlb_totals import MlbTotalsModel
 from sbx.models.mlb_runline import derive_runline_prob
-from sbx.models.registry import ModelNotFound, _MODELS_DIR, load_moneyline, load_totals
+from sbx.models.mlb_totals import MlbTotalsModel
+from sbx.models.registry import _MODELS_DIR, ModelNotFound, load_moneyline, load_totals
 from sbx.providers.base import OddsProvider, provider_registry
-from sbx.bankroll import effective_bankroll
 from sbx.risk.exposure import ExposureTracker
 from sbx.risk.policy import compute_risk_score, final_gate
 from sbx.risk.units import kelly_cap_for_price, suggest_units
@@ -206,7 +207,7 @@ class RecommendResult:
 
 def _aware_utc(dt: datetime) -> datetime:
     """Attach UTC tzinfo to a naive datetime; pass through already-aware ones."""
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 def recommend_mlb_day(on_date: date, model_version: str | None = None) -> RecommendResult:
@@ -219,7 +220,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         return result
 
     exposure = ExposureTracker()
-    run_started_at = datetime.now(tz=timezone.utc)
+    run_started_at = datetime.now(tz=UTC)
 
     with session_scope() as s:
         all_games = list_games_for_date(s, on_date, sport="MLB")
@@ -279,7 +280,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         for g in games:
             st = g.start_time_utc
             if st.tzinfo is None:
-                st = st.replace(tzinfo=timezone.utc)
+                st = st.replace(tzinfo=UTC)
             games_dto.append(GameDTO(
                 sport=g.sport, ext_id=g.ext_id, home_team=g.home_team,
                 away_team=g.away_team, start_time_utc=st,
@@ -293,12 +294,12 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         # Backfill from stored odds for any game the live provider didn't return
         # (OddsAPI silently drops games whose markets are temporarily inactive).
         missing_game_ids = [
-            g.id for g, g_dto in zip(games, games_dto)
+            g.id for g, g_dto in zip(games, games_dto, strict=False)
             if not odds_map.get(g_dto.ext_id or "")
         ]
         if missing_game_ids:
             stored = latest_odds_per_game(s, missing_game_ids)
-            game_id_to_ext = {g.id: g_dto.ext_id for g, g_dto in zip(games, games_dto)}
+            game_id_to_ext = {g.id: g_dto.ext_id for g, g_dto in zip(games, games_dto, strict=False)}
             backfilled = 0
             for gid, rows in stored.items():
                 if not rows:
@@ -311,7 +312,7 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
                         market=r.market, side=r.side, line=r.line,
                         price_american=r.price_american, book=r.book,
                         captured_at_utc=(
-                            r.captured_at_utc.replace(tzinfo=timezone.utc)
+                            r.captured_at_utc.replace(tzinfo=UTC)
                             if r.captured_at_utc.tzinfo is None
                             else r.captured_at_utc
                         ),
@@ -342,14 +343,12 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         _meta_path = _MODELS_DIR / mv / "metadata.json"
         _meta = json.loads(_meta_path.read_text()) if _meta_path.exists() else {}
         _meta_brier = _meta.get("moneyline_metrics", {}).get("brier_score", None)
-        if _meta_brier is not None:
-            _cal_score = max(0.0, 1.0 - _meta_brier)
-        else:
-            _cal_score = 0.55  # default when artifact metadata is unavailable
+        # 0.55 is the default when artifact metadata is unavailable.
+        _cal_score = max(0.0, 1.0 - _meta_brier) if _meta_brier is not None else 0.55
 
         all_feats = []
         valid_games = []
-        for g, g_dto in zip(games, games_dto):
+        for g, g_dto in zip(games, games_dto, strict=False):
             try:
                 fs = build_features(g_dto, odds_map, as_of=on_date, game_db_id=g.id)
                 all_feats.append(fs)
@@ -362,8 +361,8 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
 
         # Persist features so BREW CREW loader (and future tooling) can read them
         # from the Feature table without requiring a separate backfill run.
-        _now_feat = datetime.now(tz=timezone.utc)
-        for (g_feat, _), fs in zip(valid_games, all_feats):
+        _now_feat = datetime.now(tz=UTC)
+        for (g_feat, _), fs in zip(valid_games, all_feats, strict=False):
             if not fs.features:
                 continue
             s.execute(delete(Feature).where(Feature.game_id == g_feat.id))
@@ -433,10 +432,10 @@ def recommend_mlb_day(on_date: date, model_version: str | None = None) -> Recomm
         # run, so this avoids re-querying the DB for each one.
         hr_cache: dict[tuple[str, str], HitRate] = {}
 
-        for idx, ((g, g_dto), fs) in enumerate(zip(valid_games, all_feats)):
+        for idx, ((g, g_dto), fs) in enumerate(zip(valid_games, all_feats, strict=False)):
             result.total_evaluated += 1
             odds = odds_map.get(g_dto.ext_id or "", [])
-            now = datetime.now(tz=timezone.utc)
+            now = datetime.now(tz=UTC)
             expected_total = float(total_preds[idx])
             game_key = g.ext_id or f"{g.home_team}_{g.away_team}"
 

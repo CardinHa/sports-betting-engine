@@ -9,7 +9,7 @@ byDateRange ending the day before the game.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -221,7 +221,7 @@ class MlbStatsApiPlayerStats:
             return []
 
         roster = self._roster(team_id, as_of)
-        stat_dt = datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc)
+        stat_dt = datetime(as_of.year, as_of.month, as_of.day, tzinfo=UTC)
         out: list[PlayerStatDTO] = []
 
         # --- Starting pitcher (SP) ---

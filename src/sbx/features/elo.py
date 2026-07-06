@@ -15,11 +15,10 @@ Starting Elo: 1500 for all fighters.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sbx.data.db import session_scope
-from sbx.data.schema import Bout, BoutEloSnapshot, BoutResult, Fighter, FighterElo
-
+from sbx.data.schema import Bout, BoutEloSnapshot, BoutResult, FighterElo
 
 _DEFAULT_ELO = 1500.0
 
@@ -124,7 +123,6 @@ def compute_all_elo(verbose: bool = False) -> dict[int, float]:
             bc_b = bouts_counted.get(fb_id, 0)
 
             a_won = br.winner_id == fa_id
-            b_won = br.winner_id == fb_id
 
             # NC/DQ — no change (winner_id may be None)
             if br.winner_id is None:
@@ -155,7 +153,7 @@ def compute_all_elo(verbose: bool = False) -> dict[int, float]:
             last_fight_date[fa_id] = bout.event_date
             last_fight_date[fb_id] = bout.event_date
 
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         # Bulk-insert snapshots
         for snap in snapshots:
             s.add(snap)

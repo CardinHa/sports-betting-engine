@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sbx.schemas import PlayerStatDTO
 
@@ -19,7 +19,7 @@ class MockPlayerStatsProvider:
             seed = f"{team_code}-{as_of.isoformat()}-{i}"
             out.append(PlayerStatDTO(
                 ext_id=seed, name=name, team_code=team_code, position="B",
-                stat_date=datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc),
+                stat_date=datetime(as_of.year, as_of.month, as_of.day, tzinfo=UTC),
                 stats={
                     "woba_30d": 0.300 + 0.08 * _rand01(seed + "-woba"),
                     "iso_30d": 0.120 + 0.10 * _rand01(seed + "-iso"),
@@ -29,7 +29,7 @@ class MockPlayerStatsProvider:
             ))
         out.append(PlayerStatDTO(
             ext_id=f"{team_code}-SP", name=f"{team_code}-SP", team_code=team_code, position="SP",
-            stat_date=datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc),
+            stat_date=datetime(as_of.year, as_of.month, as_of.day, tzinfo=UTC),
             stats={
                 "era_30d": 3.0 + 2.5 * _rand01(team_code + "-era"),
                 "fip_30d": 3.2 + 2.0 * _rand01(team_code + "-fip"),
@@ -41,7 +41,7 @@ class MockPlayerStatsProvider:
         ))
         out.append(PlayerStatDTO(
             ext_id=f"{team_code}-BP", name=f"{team_code}-Bullpen", team_code=team_code, position="RP",
-            stat_date=datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc),
+            stat_date=datetime(as_of.year, as_of.month, as_of.day, tzinfo=UTC),
             stats={
                 "bullpen_era_30d": 3.5 + 1.5 * _rand01(team_code + "-bpera"),
                 "bullpen_fip_30d": 3.7 + 1.3 * _rand01(team_code + "-bpfip"),

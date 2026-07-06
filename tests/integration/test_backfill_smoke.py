@@ -8,14 +8,13 @@ Uses monkeypatching to avoid real API calls. Verifies:
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
+from sqlalchemy import select
 
 from sbx.data.db import migrate, session_scope
 from sbx.data.schema import ActualResult, Feature, Game
-from sqlalchemy import select
-
 
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
@@ -31,7 +30,7 @@ _FAKE_GAME_DTO_DICT = {
     "ext_id": _GAME_EXT_ID,
     "home_team": _HOME,
     "away_team": _AWAY,
-    "start_time_utc": datetime(_GAME_DATE.year, _GAME_DATE.month, _GAME_DATE.day, 18, 5, tzinfo=timezone.utc),
+    "start_time_utc": datetime(_GAME_DATE.year, _GAME_DATE.month, _GAME_DATE.day, 18, 5, tzinfo=UTC),
     "venue": "Yankee Stadium",
     "status": "final",
     "source": "mlb_statsapi",
@@ -84,7 +83,7 @@ def _make_fake_build_features():
                 "humidity": 55.0,
                 "is_night": 1.0,
             },
-            computed_at_utc=datetime.now(tz=timezone.utc),
+            computed_at_utc=datetime.now(tz=UTC),
         )
 
     return fake

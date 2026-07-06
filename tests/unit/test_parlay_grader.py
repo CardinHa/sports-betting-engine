@@ -1,5 +1,11 @@
 import pytest
-from sbx.evaluation.parlay_grader import rollup_parlay_result
+
+from sbx.evaluation.parlay_grader import (
+    grade_reduced_parlay,
+    realized_payout,
+    realized_units,
+    rollup_parlay_result,
+)
 
 
 def test_all_hits_is_hit():
@@ -39,9 +45,6 @@ def test_empty_raises():
         rollup_parlay_result([])
 
 
-from sbx.evaluation.parlay_grader import realized_units, realized_payout
-
-
 def test_realized_units_hit():
     # 2.0 u stake, payout 3.9 → profit = 2.0 * (3.9 - 1) = 5.8
     assert realized_units(result="hit", suggested_units=2.0, payout_decimal=3.9) == pytest.approx(5.8)
@@ -74,9 +77,6 @@ def test_realized_payout_push_and_void_return_stake():
 # grade_reduced_parlay — sportsbook-accurate parlay settlement (dropped-leg
 # reduced payout instead of voiding/pushing the whole parlay).
 # ---------------------------------------------------------------------------
-
-from sbx.evaluation.parlay_grader import grade_reduced_parlay
-
 
 def test_reduced_parlay_all_hits_pays_original_quote():
     # Nothing dropped — pays the original pregame-quoted parlay price, which

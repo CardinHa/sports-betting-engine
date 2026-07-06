@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from sbx.data.db import session_scope
 from sbx.data.schema import Game, Recommendation
@@ -65,8 +65,8 @@ def load_picks_for_question(
 ) -> list[PickContext]:
     wanted_markets = _extract_market_keywords(question)
 
-    start_dt = datetime(today.year, today.month, today.day, tzinfo=timezone.utc) - timedelta(days=lookback_days)
-    end_dt = datetime(today.year, today.month, today.day, tzinfo=timezone.utc) + timedelta(days=1)
+    start_dt = datetime(today.year, today.month, today.day, tzinfo=UTC) - timedelta(days=lookback_days)
+    end_dt = datetime(today.year, today.month, today.day, tzinfo=UTC) + timedelta(days=1)
 
     with session_scope() as s:
         q = s.query(Recommendation).join(Game, Recommendation.game_id == Game.id).filter(
@@ -76,7 +76,7 @@ def load_picks_for_question(
         if wanted_markets:
             q = q.filter(Recommendation.market.in_(wanted_markets))
         else:
-            today_start = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
+            today_start = datetime(today.year, today.month, today.day, tzinfo=UTC)
             today_end = today_start + timedelta(days=1)
             q = q.filter(
                 Game.start_time_utc >= today_start,

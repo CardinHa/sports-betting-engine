@@ -14,9 +14,8 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 import httpx
 from bs4 import BeautifulSoup
@@ -41,8 +40,8 @@ _REQUEST_DELAY = 0.5            # be polite — 500ms between requests
 class EventStub:
     name: str
     url: str
-    date: Optional[datetime]
-    location: Optional[str]
+    date: datetime | None
+    location: str | None
     status: str  # "completed" | "upcoming"
 
 
@@ -54,34 +53,34 @@ class FightStub:
     fighter_a_url: str
     fighter_b_url: str
     weight_class: str
-    method: Optional[str]
-    end_round: Optional[int]
-    end_time: Optional[str]
-    winner_name: Optional[str]
+    method: str | None
+    end_round: int | None
+    end_time: str | None
+    winner_name: str | None
 
 
 @dataclass
 class FighterProfile:
     url: str
     name: str
-    height_in: Optional[float]
-    reach_in: Optional[float]
-    stance: Optional[str]
-    dob: Optional[datetime]
-    weight_class: Optional[str]
+    height_in: float | None
+    reach_in: float | None
+    stance: str | None
+    dob: datetime | None
+    weight_class: str | None
 
 
 @dataclass
 class BoutStatsRow:
     fighter_url: str
-    sig_strikes_landed: Optional[int]
-    sig_strikes_attempted: Optional[int]
-    total_strikes_landed: Optional[int]
-    takedowns_landed: Optional[int]
-    takedowns_attempted: Optional[int]
-    sub_attempts: Optional[int]
-    knockdowns: Optional[int]
-    ctrl_seconds: Optional[int]
+    sig_strikes_landed: int | None
+    sig_strikes_attempted: int | None
+    total_strikes_landed: int | None
+    takedowns_landed: int | None
+    takedowns_attempted: int | None
+    sub_attempts: int | None
+    knockdowns: int | None
+    ctrl_seconds: int | None
 
 
 @dataclass
@@ -121,7 +120,7 @@ def _get_html(url: str, ttl: float = _TTL_HIST) -> BeautifulSoup:
     return BeautifulSoup(r.text, "html.parser")
 
 
-def _safe_int(s: str | None) -> Optional[int]:
+def _safe_int(s: str | None) -> int | None:
     if not s:
         return None
     try:
@@ -130,7 +129,7 @@ def _safe_int(s: str | None) -> Optional[int]:
         return None
 
 
-def _parse_height(s: str) -> Optional[float]:
+def _parse_height(s: str) -> float | None:
     """Convert '6' 1"' to inches."""
     m = re.match(r"(\d+)'\s*(\d+)", s.strip())
     if not m:
@@ -138,13 +137,13 @@ def _parse_height(s: str) -> Optional[float]:
     return int(m.group(1)) * 12 + int(m.group(2))
 
 
-def _parse_reach(s: str) -> Optional[float]:
+def _parse_reach(s: str) -> float | None:
     """Convert '74"' to float."""
     m = re.search(r"(\d+(?:\.\d+)?)", s)
     return float(m.group(1)) if m else None
 
 
-def _parse_ctrl(s: str) -> Optional[int]:
+def _parse_ctrl(s: str) -> int | None:
     """Convert '2:34' to seconds."""
     m = re.match(r"(\d+):(\d+)", s.strip())
     if not m:
@@ -152,10 +151,10 @@ def _parse_ctrl(s: str) -> Optional[int]:
     return int(m.group(1)) * 60 + int(m.group(2))
 
 
-def _parse_date(s: str) -> Optional[datetime]:
+def _parse_date(s: str) -> datetime | None:
     for fmt in ("%B %d, %Y", "%b. %d, %Y", "%b %d, %Y"):
         try:
-            return datetime.strptime(s.strip(), fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(s.strip(), fmt).replace(tzinfo=UTC)
         except ValueError:
             continue
     return None
@@ -242,7 +241,7 @@ def scrape_event(event_stub: EventStub) -> EventDetail:
         # Winner is the first fighter in col[0] if there's a "W" indicator,
         # or check the win column directly.
         win_col = cols[0].get_text(strip=True)
-        winner_name: Optional[str] = None
+        winner_name: str | None = None
         if win_col == "win":
             winner_name = fa_name
         elif win_col == "":
@@ -310,10 +309,10 @@ def scrape_fight_stats(fight_url: str) -> list[BoutStatsRow]:
             continue
         f_url = fighter_links[0]["href"].strip()
 
-        def _col(i: int) -> str:
+        def _col(i: int, cols: list = cols) -> str:
             return cols[i].get_text(strip=True) if i < len(cols) else ""
 
-        def _landed_attempted(s: str) -> tuple[Optional[int], Optional[int]]:
+        def _landed_attempted(s: str) -> tuple[int | None, int | None]:
             parts = s.split(" of ")
             if len(parts) == 2:
                 return _safe_int(parts[0]), _safe_int(parts[1])
@@ -341,7 +340,7 @@ def scrape_fight_stats(fight_url: str) -> list[BoutStatsRow]:
     return out
 
 
-def scrape_fighter(fighter_url: str) -> Optional[FighterProfile]:
+def scrape_fighter(fighter_url: str) -> FighterProfile | None:
     """Scrape a fighter's profile page."""
     try:
         soup = _get_html(fighter_url, ttl=_TTL_HIST)
@@ -371,7 +370,7 @@ def scrape_fighter(fighter_url: str) -> Optional[FighterProfile]:
 
     # Weight class is on the fighter page title area
     wc_tag = soup.select_one("p.b-content__title-record")
-    weight_class: Optional[str] = None
+    weight_class: str | None = None
     if wc_tag:
         wc_text = wc_tag.get_text(strip=True)
         # Try to extract something like "Lightweight" from record text

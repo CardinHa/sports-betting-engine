@@ -1,5 +1,6 @@
-from sbx.cli.app import app
 from typer.testing import CliRunner
+
+from sbx.cli.app import app
 
 
 def test_recommend_also_builds_parlays(tmp_path, monkeypatch):

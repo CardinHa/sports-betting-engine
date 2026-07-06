@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from sbx.data.db import migrate, session_scope
 from sbx.data.repo import upsert_actual_result, upsert_game, upsert_team
@@ -7,12 +7,12 @@ from sbx.evaluation.grader import grade_recommendations
 
 
 def _today_utc() -> date:
-    return datetime.now(tz=timezone.utc).date()
+    return datetime.now(tz=UTC).date()
 
 
 def _setup_graded_scenario():
     migrate()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     with session_scope() as s:
         upsert_team(s, code="NYY", league="MLB", name="Yankees")
         upsert_team(s, code="BOS", league="MLB", name="Red Sox")
@@ -70,6 +70,6 @@ def test_grade_rejected_stays_rejected():
 def test_grade_idempotent():
     _setup_graded_scenario()
     today = _today_utc()
-    r1 = grade_recommendations(today, today + timedelta(days=1))
+    grade_recommendations(today, today + timedelta(days=1))
     r2 = grade_recommendations(today, today + timedelta(days=1))
     assert r2.total == 0

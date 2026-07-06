@@ -1,6 +1,7 @@
 import pytest
-from sbx.qa.llm import LLMUnavailable, StubLLMClient, get_llm_client
+
 from sbx.qa.external_parser import PickSpec
+from sbx.qa.llm import LLMUnavailable, StubLLMClient, get_llm_client
 
 
 def test_stub_phrase_returns_canned_prose():

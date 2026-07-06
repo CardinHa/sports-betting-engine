@@ -15,7 +15,7 @@ class IsotonicCalibrator:
     def __init__(self) -> None:
         self._iso: IsotonicRegression | None = None
 
-    def fit(self, raw_probs: np.ndarray, y_true: np.ndarray) -> "IsotonicCalibrator":
+    def fit(self, raw_probs: np.ndarray, y_true: np.ndarray) -> IsotonicCalibrator:
         self._iso = IsotonicRegression(out_of_bounds="clip")
         self._iso.fit(raw_probs, y_true)
         return self

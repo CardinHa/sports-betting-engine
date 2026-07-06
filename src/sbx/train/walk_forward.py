@@ -14,9 +14,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 
@@ -76,8 +75,8 @@ def load_training_data(date_from: date, date_to: date) -> list[dict]:
     """Load Feature + ActualResult rows joined to Game for a date range."""
     from sqlalchemy import select
 
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC)
 
     rows: list[dict] = []
     with session_scope() as s:
@@ -329,7 +328,7 @@ def train_lgbm(
 
     metadata = {
         "model_version": model_version,
-        "created_at_utc": datetime.now(tz=timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(tz=UTC).isoformat(),
         "train_end_date": ds.train_end_date.isoformat(),
         "val_start_date": ds.val_start_date.isoformat(),
         "val_end_date": ds.val_end_date.isoformat(),

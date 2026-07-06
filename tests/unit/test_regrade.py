@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -16,7 +16,7 @@ from sbx.edge.odds import american_to_decimal, american_to_implied, devig_shin
 from sbx.edge.value import edge_vs_fair, expected_value
 from sbx.evaluation.regrade import RegradeSummary, run_regrade
 
-NOW = datetime(2026, 4, 17, 23, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 4, 17, 23, 0, tzinfo=UTC)
 
 
 def _init_db(tmp_path, monkeypatch, name: str) -> None:

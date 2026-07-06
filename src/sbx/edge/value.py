@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from sbx.core.errors import SbxError
 
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Primitive math (kept stable for backward compat / unit tests)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -338,7 +337,7 @@ class ValueResult:
         w_dog: float = 0.65,
         w_near: float = 0.80,
         w_heavy_fav: float = 0.75,
-    ) -> "ValueResult":
+    ) -> ValueResult:
         """Compose a value result.
 
         Legacy path: ``ValueResult.compute(prob, decimal)`` — vigged edge,

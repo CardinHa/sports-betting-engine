@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sbx.core.config import get_settings
 from sbx.core.logging import get_logger
@@ -30,10 +30,14 @@ class ParlayPipelineResult:
 
 def _tier_from_confidence(conf: float) -> str:
     s = get_settings()
-    if conf >= s.tier_very_high: return "Very High"
-    if conf >= s.tier_high:      return "High"
-    if conf >= s.tier_moderate:  return "Moderate"
-    if conf >= s.tier_low:       return "Low"
+    if conf >= s.tier_very_high:
+        return "Very High"
+    if conf >= s.tier_high:
+        return "High"
+    if conf >= s.tier_moderate:
+        return "Moderate"
+    if conf >= s.tier_low:
+        return "Low"
     return "Pass"
 
 
@@ -41,7 +45,7 @@ def build_parlays_for_date(on_date: date) -> ParlayPipelineResult:
     result = ParlayPipelineResult()
     s_cfg = get_settings()
     table = CorrelationTable.load_default()
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
 
     with session_scope() as s:
         recs = list_approved_recs_for_date(s, on_date, sport="MLB")

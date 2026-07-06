@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -12,7 +12,7 @@ def test_game_dto_valid():
         ext_id="MLB-X",
         home_team="NYY",
         away_team="BOS",
-        start_time_utc=datetime(2026, 4, 17, 23, tzinfo=timezone.utc),
+        start_time_utc=datetime(2026, 4, 17, 23, tzinfo=UTC),
         source="mock",
     )
     assert g.home_team == "NYY"
@@ -30,14 +30,14 @@ def test_game_dto_rejects_naive_datetime():
 def test_odds_quote_dto():
     q = OddsQuoteDTO(
         market="moneyline", side="home", price_american=-140, book="mock",
-        captured_at_utc=datetime.now(tz=timezone.utc),
+        captured_at_utc=datetime.now(tz=UTC),
     )
     assert q.price_american == -140
     assert q.line is None
 
 
 def test_weather_dto_optionals_ok():
-    w = WeatherDTO(source="mock", captured_at_utc=datetime.now(tz=timezone.utc))
+    w = WeatherDTO(source="mock", captured_at_utc=datetime.now(tz=UTC))
     assert w.temperature_f is None
 
 

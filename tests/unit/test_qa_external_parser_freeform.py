@@ -1,5 +1,6 @@
 import pytest
-from sbx.qa.external_parser import parse_freeform, ParseUnavailable, ParseResult
+
+from sbx.qa.external_parser import ParseResult, ParseUnavailable, parse_freeform
 from sbx.qa.llm import StubLLMClient
 
 

@@ -10,12 +10,10 @@ import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 from sbx.data.cache import DiskCache
-from sbx.providers._http import get_json  # only for HTTP; we'll use httpx directly
 
 _CACHE_DIR = Path("data/cache/news_rss")
 _TTL = 2 * 3600.0  # 2 hours
@@ -30,12 +28,11 @@ class NewsItem:
     title: str
     url: str
     source: str
-    published_at: Optional[datetime]
+    published_at: datetime | None
     snippet: str
 
 
 def _fetch_rss(query: str) -> bytes:
-    import time
     import httpx
 
     params = urllib.parse.urlencode({
@@ -70,7 +67,6 @@ def _parse_rss(xml_bytes: bytes) -> list[NewsItem]:
     except ET.ParseError:
         return []
 
-    ns = {"media": "http://search.yahoo.com/mrss/"}
     items: list[NewsItem] = []
     channel = root.find("channel")
     if channel is None:
@@ -91,7 +87,7 @@ def _parse_rss(xml_bytes: bytes) -> list[NewsItem]:
             # Strip HTML tags from description
             snippet = re.sub(r"<[^>]+>", "", desc_el.text).strip()
 
-        published_at: Optional[datetime] = None
+        published_at: datetime | None = None
         if pub_el is not None and pub_el.text:
             for fmt in (
                 "%a, %d %b %Y %H:%M:%S %Z",
@@ -100,7 +96,7 @@ def _parse_rss(xml_bytes: bytes) -> list[NewsItem]:
                 try:
                     dt = datetime.strptime(pub_el.text.strip(), fmt)
                     if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=timezone.utc)
+                        dt = dt.replace(tzinfo=UTC)
                     published_at = dt
                     break
                 except ValueError:

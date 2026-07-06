@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
-from typing import Sequence
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -81,7 +81,7 @@ def grade_reduced_parlay(
         return "hit", quoted_payout_decimal
 
     surviving_odds = [
-        odds for r, odds in zip(leg_results, leg_decimal_odds) if r not in ("push", "void")
+        odds for r, odds in zip(leg_results, leg_decimal_odds, strict=False) if r not in ("push", "void")
     ]
     reduced_payout = 1.0
     for odds in surviving_odds:
@@ -125,9 +125,9 @@ def grade_parlays(date_from: date, date_to: date) -> GradeParlaysResult:
     runs, which can be days after the actual games.
     """
     result = GradeParlaysResult()
-    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=timezone.utc)
-    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=timezone.utc) + timedelta(days=1)
-    now = datetime.now(tz=timezone.utc)
+    start = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC) + timedelta(days=1)
+    now = datetime.now(tz=UTC)
 
     with session_scope() as s:
         # Include voided parlays — if a leg's underlying game flipped from

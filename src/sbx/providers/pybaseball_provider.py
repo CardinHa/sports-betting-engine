@@ -15,7 +15,8 @@ def _try_import_pybaseball() -> bool:
     if _PYBASEBALL_AVAILABLE is not None:
         return _PYBASEBALL_AVAILABLE
     try:
-        import sys, types  # noqa: E401
+        import sys  # noqa: E401
+        import types
         # Matplotlib is only needed for pybaseball's plotting module, not its data API.
         # Pre-populate sys.modules with stubs so the import doesn't trigger kiwisolver,
         # which is blocked by Windows AppControl on some machines.

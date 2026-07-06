@@ -7,7 +7,6 @@ import pytest
 from sbx.train.calibrate import IsotonicCalibrator
 from sbx.train.promotion import PromotionGate, PromotionResult
 
-
 # ---------------------------------------------------------------------------
 # IsotonicCalibrator
 # ---------------------------------------------------------------------------

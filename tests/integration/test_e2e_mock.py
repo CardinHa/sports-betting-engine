@@ -1,6 +1,6 @@
-import pytest
 from datetime import date
 
+import pytest
 from freezegun import freeze_time
 
 from sbx.data.db import migrate, session_scope
@@ -81,8 +81,8 @@ def test_full_evaluation_pipeline_mock():
     register_default_providers()
     d = date(2026, 4, 17)
 
-    from sbx.pipelines.results_mlb import ingest_results_mlb
     from sbx.evaluation.report import build_evaluation_report
+    from sbx.pipelines.results_mlb import ingest_results_mlb
     from sbx.reporting.formatter import format_evaluation_text
 
     ingest_mlb_day(d)
@@ -100,7 +100,7 @@ def test_full_evaluation_pipeline_mock():
     assert "Brier" in text
     assert len(text) > 100
 
-    from sbx.data.schema import EvaluationRun, CalibrationPoint
+    from sbx.data.schema import CalibrationPoint, EvaluationRun
     with session_scope() as s:
         runs = s.query(EvaluationRun).all()
         assert len(runs) >= 1

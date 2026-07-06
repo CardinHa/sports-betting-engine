@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from sbx.data.db import session_scope
 from sbx.data.schema import Game, Recommendation
 from sbx.edge.odds import american_to_decimal, american_to_implied
 from sbx.qa.external_parser import PickSpec
-
 
 Action = Literal["take", "pass", "fade"]
 TAKE_THRESHOLD = 0.03
@@ -29,7 +28,7 @@ class ExternalVerdict:
 
 
 def _match_game(session, game_hint: str, today: date) -> Game | None:
-    start = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
+    start = datetime(today.year, today.month, today.day, tzinfo=UTC)
     end = start + timedelta(days=1)
     hint = game_hint.upper().replace(" ", "")
     games = (

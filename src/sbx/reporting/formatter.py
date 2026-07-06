@@ -28,7 +28,7 @@ def format_recommendation_text(rec: dict, result_badge: str = "") -> str:
              "expected_total", "gate_reason", "sport"}
     extra = {k: v for k, v in rationale.items() if k not in _SKIP and v is not None}
     if extra:
-        lines.append(f"  Details:")
+        lines.append("  Details:")
         for k, v in extra.items():
             if isinstance(v, float):
                 lines.append(f"    {k}: {v:.4f}")
@@ -244,10 +244,16 @@ def format_evaluation_text(report) -> str:
     return "\n".join(lines)
 
 
-def format_ufc_evaluation_text(report: "UfcEvaluationReport") -> str:  # type: ignore[name-defined]
+def format_ufc_evaluation_text(report: UfcEvaluationReport) -> str:  # noqa: F821 — type: ignore[name-defined]
+    # `UfcEvaluationReport` / `sbx.evaluation.report.build_ufc_evaluation_report`
+    # (called from `sbx evaluate-ufc` in cli/app.py) do not exist anywhere in this
+    # codebase — a pre-existing latent bug (the command is broken at runtime),
+    # out of scope for this lint pass. Left as a lazily-evaluated annotation
+    # (PEP 563) rather than fixed here to avoid inventing behavior in a
+    # lint-only change.
     lines = [
         f"{'='*60}",
-        f"  UFC EVALUATION REPORT",
+        "  UFC EVALUATION REPORT",
         f"  {report.date_from} to {report.date_to}",
         f"{'='*60}",
         f"  Total recs:   {report.total_recs}",
@@ -309,7 +315,7 @@ def format_parlay_board(parlays: list, *, rec_lookup: dict[int, object]) -> str:
         lines.append(f"[{tpl}]")
         for p in sorted(group, key=lambda x: -x.confidence):
             legs_desc = []
-            for leg in sorted(p.legs, key=lambda l: l.leg_order):
+            for leg in sorted(p.legs, key=lambda pl: pl.leg_order):
                 rec = rec_lookup.get(leg.recommendation_id)
                 if rec is None:
                     legs_desc.append(f"rec#{leg.recommendation_id}")

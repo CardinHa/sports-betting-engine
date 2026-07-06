@@ -19,7 +19,7 @@ is fully reversible and auditable. Nothing is ever deleted.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -49,7 +49,7 @@ def _opposite_side(market: str, side: str) -> str | None:
 
 
 def _aware(dt: datetime) -> datetime:
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 def _find_paired_odds(session: Session, rec: Recommendation) -> tuple[Odds, Odds] | None:
@@ -186,7 +186,7 @@ def _regrade_recommendation(
                     )
                 rec.realized_units = new_units
                 rec.result = new_result
-                rec.graded_at_utc = datetime.now(tz=timezone.utc)
+                rec.graded_at_utc = datetime.now(tz=UTC)
 
     return changes
 
@@ -248,7 +248,7 @@ def run_regrade(dry_run: bool = False) -> RegradeSummary:
     without writing anything to the database (no ORM mutation, no commit).
     """
     summary = RegradeSummary(dry_run=dry_run)
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
 
     with session_scope() as s:
         recs = list(s.scalars(select(Recommendation)))

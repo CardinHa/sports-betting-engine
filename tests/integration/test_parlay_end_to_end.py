@@ -2,11 +2,11 @@ from datetime import date
 
 from freezegun import freeze_time
 
-from sbx.data.db import reset_engine_for_tests, migrate, session_scope
+from sbx.data.db import migrate, reset_engine_for_tests, session_scope
 from sbx.data.schema import Parlay, ParlayLeg, Recommendation
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
-from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.pipelines.parlay_mlb import build_parlays_for_date
+from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
 
 
@@ -34,7 +34,7 @@ def test_end_to_end_ingest_recommend_parlay(tmp_path, monkeypatch):
         for leg in legs:
             assert leg.recommendation_id in rec_ids
         for p in parlays:
-            assert p.num_legs == sum(1 for l in legs if l.parlay_id == p.id)
+            assert p.num_legs == sum(1 for leg in legs if leg.parlay_id == p.id)
             assert 0.0 <= p.joint_prob <= 1.0
             assert p.payout_decimal > 1.0
             assert p.suggested_units > 0

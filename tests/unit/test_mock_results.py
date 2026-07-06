@@ -18,6 +18,6 @@ def test_mock_results_deterministic():
     prov = MockResultsProvider()
     r1 = prov.fetch_results(date(2026, 4, 17))
     r2 = prov.fetch_results(date(2026, 4, 17))
-    for a, b in zip(r1, r2):
+    for a, b in zip(r1, r2, strict=False):
         assert a.home_score == b.home_score
         assert a.away_score == b.away_score

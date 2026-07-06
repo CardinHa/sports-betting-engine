@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
+from sbx.evaluation.metrics import CalibrationBin, RoiResult
+
 
 @dataclass(frozen=True)
 class ParlayHitRateRow:
@@ -90,9 +92,6 @@ def parlay_prob_analysis(parlays: list[dict]) -> list[ParlayProbRow]:
                                    avg_market_prob=rounded_market,
                                    prob_gap=rounded_model - rounded_market))
     return rows
-
-
-from sbx.evaluation.metrics import CalibrationBin, RoiResult
 
 
 def parlay_roi_flat(parlays: list[dict]) -> RoiResult:
