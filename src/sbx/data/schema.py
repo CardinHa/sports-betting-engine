@@ -38,6 +38,101 @@ class Player(Base):
     throws: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
 
 
+class Fighter(Base):
+    """UFC fighter. Reconstructed to match sbx.schemas.FighterDTO and the
+    upsert_fighter/get_fighter_by_ext_id contracts in sbx.data.repo — this
+    table (along with Bout/BoutResult/BoutStats below) was referenced
+    throughout sbx.data.repo, sbx.features.ufc_matchup, sbx.features.elo,
+    sbx.train.ufc_train and sbx.evaluation.ufc_grader but was missing from
+    this module entirely, which broke `import sbx.cli.app` (and therefore
+    every CLI command, MLB included) at import time.
+    """
+    __tablename__ = "fighters"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ext_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    height_in: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    reach_in: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    stance: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    dob: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    weight_class: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class Bout(Base):
+    """UFC bout/fight. See Fighter docstring above for why this exists."""
+    __tablename__ = "bouts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ext_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    event_name: Mapped[str] = mapped_column(String(128))
+    event_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fighter_a_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
+    fighter_b_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
+    weight_class: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    scheduled_rounds: Mapped[int] = mapped_column(Integer, default=3)
+    is_title_fight: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="scheduled")
+    source: Mapped[str] = mapped_column(String(16), default="ufcstats")
+
+
+class BoutResult(Base):
+    """Result of a completed bout. See Fighter docstring above for why this exists."""
+    __tablename__ = "bout_results"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bout_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("bouts.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    winner_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("fighters.id"), nullable=True)
+    method: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    end_round: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    end_time: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="ufcstats")
+
+
+class BoutStats(Base):
+    """Per-fighter, per-bout strike/grappling stats. See Fighter docstring above."""
+    __tablename__ = "bout_stats"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bout_id: Mapped[int] = mapped_column(Integer, ForeignKey("bouts.id", ondelete="CASCADE"), index=True)
+    fighter_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
+    sig_strikes_landed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sig_strikes_attempted: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    total_strikes_landed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    takedowns_landed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    takedowns_attempted: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sub_attempts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    knockdowns: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ctrl_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    __table_args__ = (UniqueConstraint("bout_id", "fighter_id", name="uq_bout_stats"),)
+
+
+class FighterElo(Base):
+    """Current Elo rating per fighter. See Fighter docstring above for why
+    this table (and BoutEloSnapshot below) exists — required by
+    sbx.features.elo and sbx.features.ufc_matchup."""
+    __tablename__ = "fighter_elo"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    fighter_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("fighters.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    elo: Mapped[float] = mapped_column(Float)
+    peak_elo: Mapped[float] = mapped_column(Float)
+    bouts_counted: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BoutEloSnapshot(Base):
+    """Pre/post-fight Elo snapshot for one fighter in one bout (no future
+    leakage — features read the pre-fight snapshot, never the current
+    FighterElo, for historical bouts). See Fighter docstring above."""
+    __tablename__ = "bout_elo_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bout_id: Mapped[int] = mapped_column(Integer, ForeignKey("bouts.id", ondelete="CASCADE"), index=True)
+    fighter_id: Mapped[int] = mapped_column(Integer, ForeignKey("fighters.id"), index=True)
+    elo_before: Mapped[float] = mapped_column(Float)
+    elo_after: Mapped[float] = mapped_column(Float)
+    __table_args__ = (UniqueConstraint("bout_id", "fighter_id", name="uq_bout_elo_snapshot"),)
+
+
 class Game(Base):
     __tablename__ = "games"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

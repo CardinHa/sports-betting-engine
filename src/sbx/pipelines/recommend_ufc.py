@@ -16,7 +16,6 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from difflib import get_close_matches
-from pathlib import Path
 
 import numpy as np
 from sqlalchemy import select
@@ -33,7 +32,7 @@ from sbx.edge.value import ValueResult
 from sbx.features.ufc_matchup import matchup_features
 from sbx.bankroll import effective_bankroll
 from sbx.history import hit_rate_for_market
-from sbx.models.registry import ModelNotFound, load_moneyline
+from sbx.models.registry import ModelNotFound, _MODELS_DIR, load_moneyline
 from sbx.providers.base import OddsProvider, provider_registry
 from sbx.qa.news_analyzer import FighterNewsSignal, fetch_and_analyze
 from sbx.risk.exposure import ExposureTracker
@@ -197,7 +196,7 @@ def _build_rec(
 
 def _load_mov_artifact(model_version: str) -> dict | None:
     """Load method.pkl artifact. Returns None if not yet trained."""
-    mov_path = Path("models") / model_version / "method.pkl"
+    mov_path = _MODELS_DIR / model_version / "method.pkl"
     if not mov_path.exists():
         return None
     import pickle as _pkl
@@ -303,11 +302,11 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
         calibrator = artifact["calibrator"]
 
         # Data-driven confidence inputs from model metadata
-        _meta_path = Path("models") / mv / "metadata.json"
+        _meta_path = _MODELS_DIR / mv / "metadata.json"
         _meta = json.loads(_meta_path.read_text()) if _meta_path.exists() else {}
         meta_brier = _meta.get("moneyline_metrics", {}).get("brier_score", 0.243)
         cal_score = _calibration_score_from_brier(meta_brier)
-        hr_record = hit_rate_for_market("moneyline", "home", sport="UFC", last_n=100)
+        hr_record = hit_rate_for_market("moneyline", "home", sport="UFC", last_n=100, session=s)
         hist_hr = hr_record.rate if hr_record.total >= 10 else 0.50
 
         exposure = ExposureTracker()
@@ -442,7 +441,7 @@ def recommend_ufc_day(on_date: date, model_version: str | None = None) -> UfcRec
                         over_impl = american_to_implied(tot_over_q.price_american)
                         under_impl = american_to_implied(tot_under_q.price_american)
                         fair_over, fair_under = devig_shin(over_impl, under_impl)
-                        hr_gtd = hit_rate_for_market("goes_the_distance", "yes", sport="UFC", last_n=100)
+                        hr_gtd = hit_rate_for_market("goes_the_distance", "yes", sport="UFC", last_n=100, session=s)
                         hist_hr_gtd = hr_gtd.rate if hr_gtd.total >= 10 else 0.50
                         for side, mp, fp, q in [
                             ("yes", p_dec, fair_over, tot_over_q),

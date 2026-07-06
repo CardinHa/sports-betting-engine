@@ -16,7 +16,11 @@ class Settings(BaseSettings):
     db_url: str = "sqlite:///data/sbx.db"
     data_dir: Path = Path("data")
     cache_dir: Path = Path("data/cache")
-    models_dir: Path = Path("data/models")
+    # Model artifacts actually live at <repo_root>/models (see
+    # sbx.models.registry._MODELS_DIR, which anchors to the repo root rather
+    # than reading this setting — nothing currently wires this field up to
+    # artifact loading). Default corrected to match reality; was "data/models".
+    models_dir: Path = Path("models")
 
     use_mocks: bool = True
     odds_api_key: str = ""

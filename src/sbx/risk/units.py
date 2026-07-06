@@ -54,7 +54,10 @@ def suggest_units(
     us = unit_size if unit_size is not None else s.unit_size
     kelly_units = (kelly_fraction * cap * br) / us if us > 0 else 0.0
     t = tier_units(tier, edge)
-    return round(min(t, kelly_units), 4) if kelly_units > 0 else t
+    # kelly_units <= 0 means Kelly sees no positive edge (or no bankroll to
+    # stake) — in that case there's no edge to size a bet on, so the tier's
+    # units must not be used as a fallback stake.
+    return round(min(t, kelly_units), 4) if kelly_units > 0 else 0.0
 
 
 def parlay_units(*, tier: str, edge: float = 0.0) -> float:

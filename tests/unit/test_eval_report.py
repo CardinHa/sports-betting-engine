@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+from freezegun import freeze_time
+
 from sbx.data.db import migrate, session_scope
 from sbx.data.schema import EvaluationRun, CalibrationPoint
 from sbx.evaluation.report import build_evaluation_report
@@ -14,6 +16,7 @@ def _today():
     return date(2026, 4, 17)
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_build_evaluation_report_end_to_end():
     migrate()
     register_default_providers()
@@ -39,6 +42,7 @@ def test_build_evaluation_report_end_to_end():
         assert len(pts) == 10
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_grade_result_reflects_full_history_on_rerun():
     """Re-running evaluation should report all graded recs in the date range,
     not just the ones newly graded by this call (which would be 0 on rerun)."""

@@ -1,15 +1,18 @@
 import pytest
 from datetime import date
 
+from freezegun import freeze_time
+
 from sbx.data.db import migrate, session_scope
 from sbx.data.schema import Game, Odds, Recommendation
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
-from sbx.pipelines.recommend_mlb import recommend_mlb_day
+from sbx.pipelines.recommend_mlb import _MODEL_VERSION, recommend_mlb_day
 from sbx.providers.base import register_default_providers
 from sbx.reporting.formatter import format_day_summary
 
 
 @pytest.mark.integration
+@freeze_time("2026-04-17 12:00:00")
 def test_full_pipeline_mock_no_keys():
     """End-to-end: ingest -> recommend -> format, using only mocks, zero API keys."""
     migrate()
@@ -38,7 +41,10 @@ def test_full_pipeline_mock_no_keys():
             assert r.suggested_units >= 0
             assert 0 < r.model_prob < 1
             assert r.confidence > 0
-            assert r.model_version.startswith("wave1")
+            # The real Wave 3 LightGBM artifact (mlb-lgbm-v3-20260511) ships
+            # in the repo and is found by default, so this test exercises the
+            # real-model path, not the wave1 synthetic fallback.
+            assert r.model_version == _MODEL_VERSION
 
         game_map = {g.id: g for g in s.query(Game).all()}
         rec_dicts = []
@@ -68,6 +74,7 @@ def test_full_pipeline_mock_no_keys():
 
 
 @pytest.mark.integration
+@freeze_time("2026-04-17 12:00:00")
 def test_full_evaluation_pipeline_mock():
     """End-to-end: ingest → recommend → results → evaluate, using only mocks."""
     migrate()

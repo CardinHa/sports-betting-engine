@@ -65,3 +65,20 @@ def test_devig_shin_asymmetric_differs_from_multiplicative():
 def test_decimal_to_implied_inverse():
     assert decimal_to_implied(2.0) == pytest.approx(0.5)
     assert decimal_to_implied(1.5) == pytest.approx(1 / 1.5)
+
+
+def test_devig_shin_favorite_prob_at_least_multiplicative():
+    # Shin's model attributes more of the overround to the favorite than
+    # proportional (multiplicative) devigging does, so the favorite's Shin
+    # fair probability should be >= its multiplicative fair probability.
+    ph_s, _ = devig_shin(american_to_implied(-250), american_to_implied(+200))
+    ph_m, _ = devig_two_way(american_to_implied(-250), american_to_implied(+200))
+    assert ph_s >= ph_m
+
+
+def test_devig_shin_known_values_minus250_plus200():
+    # Regression check against the reference Shin (1993) calculation for
+    # -250/+200: fair favorite prob ~0.690, fair underdog prob ~0.310.
+    ph, pa = devig_shin(american_to_implied(-250), american_to_implied(+200))
+    assert ph == pytest.approx(0.690, abs=0.001)
+    assert pa == pytest.approx(0.310, abs=0.001)

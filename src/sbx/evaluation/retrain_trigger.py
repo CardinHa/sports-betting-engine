@@ -13,13 +13,13 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from pathlib import Path
 
 from sqlalchemy import func, select
 
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
 from sbx.data.schema import Recommendation
+from sbx.models.registry import _MODELS_DIR
 
 log = get_logger(__name__)
 
@@ -35,7 +35,7 @@ class RetrainCheck:
 
 
 def _load_train_cutoff(model_version: str) -> date | None:
-    meta_path = Path("models") / model_version / "metadata.json"
+    meta_path = _MODELS_DIR / model_version / "metadata.json"
     if not meta_path.exists():
         return None
     try:

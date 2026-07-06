@@ -1,3 +1,4 @@
+from freezegun import freeze_time
 from typer.testing import CliRunner
 
 from sbx.cli.app import app
@@ -21,6 +22,7 @@ def test_grade_cli_reports_parlay_counts(tmp_path, monkeypatch):
     assert "parlays graded:" in r.stdout.lower() or "parlay" in r.stdout.lower()
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_grade_cli_sets_parlay_status_to_settled(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'cs.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")

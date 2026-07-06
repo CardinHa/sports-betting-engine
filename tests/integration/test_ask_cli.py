@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from freezegun import freeze_time
 from typer.testing import CliRunner
 
 from sbx.cli.app import app
@@ -11,6 +12,7 @@ from sbx.providers.base import register_default_providers
 
 
 @pytest.mark.integration
+@freeze_time("2026-04-17 12:00:00")
 def test_ask_by_rec_id(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'ask.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")

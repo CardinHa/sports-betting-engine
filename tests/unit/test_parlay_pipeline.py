@@ -1,4 +1,7 @@
 from datetime import date
+
+from freezegun import freeze_time
+
 from sbx.data.db import reset_engine_for_tests, migrate, session_scope
 from sbx.data.schema import Parlay, ParlayLeg
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
@@ -7,6 +10,7 @@ from sbx.pipelines.parlay_mlb import build_parlays_for_date
 from sbx.providers.base import register_default_providers
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_parlay_pipeline_produces_parlays(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'pl.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
@@ -26,6 +30,7 @@ def test_parlay_pipeline_produces_parlays(tmp_path, monkeypatch):
     assert count == result.parlays_persisted
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_parlay_pipeline_is_idempotent(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'pl.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")
@@ -51,6 +56,7 @@ def test_parlay_pipeline_is_idempotent(tmp_path, monkeypatch):
     assert second_legs == first_legs, f"parlay legs should not duplicate: {first_legs} -> {second_legs}"
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_recommend_rerun_clears_old_parlays(tmp_path, monkeypatch):
     """When recommend runs again, stale ungraded parlays referencing replaced recs must be cleared."""
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'pl.db'}")

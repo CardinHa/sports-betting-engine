@@ -21,12 +21,72 @@ SPORT_CONFIGS: dict[str, dict] = {
 }
 
 
+# OddsAPI reports MLB teams by full name ("New York Yankees"), while our MLB
+# schedule (sourced from MLB StatsAPI, see sbx.providers.mlb_statsapi) keys
+# games by the StatsAPI team abbreviation ("NYY") — the same abbreviations
+# used throughout sbx.features.mlb_park / mlb_schedule. Without this table,
+# naive 3-char prefix matching against the abbreviation mismatched roughly
+# half the league (any team whose full name doesn't start with its
+# abbreviation, e.g. every "New York ..." / "Los Angeles ..." / "Chicago
+# ..." pair) and could cross-assign same-city matchups (Yankees vs Mets,
+# Dodgers vs Angels, Cubs vs White Sox).
+_MLB_ODDS_API_TEAM_ABBR: dict[str, str] = {
+    "Arizona Diamondbacks": "ARI",
+    "Atlanta Braves": "ATL",
+    "Baltimore Orioles": "BAL",
+    "Boston Red Sox": "BOS",
+    "Chicago Cubs": "CHC",
+    "Chicago White Sox": "CHW",
+    "Cincinnati Reds": "CIN",
+    "Cleveland Guardians": "CLE",
+    "Colorado Rockies": "COL",
+    "Detroit Tigers": "DET",
+    "Houston Astros": "HOU",
+    "Kansas City Royals": "KCR",
+    "Los Angeles Angels": "LAA",
+    "Los Angeles Dodgers": "LAD",
+    "Miami Marlins": "MIA",
+    "Milwaukee Brewers": "MIL",
+    "Minnesota Twins": "MIN",
+    "New York Mets": "NYM",
+    "New York Yankees": "NYY",
+    "Athletics": "ATH",
+    "Philadelphia Phillies": "PHI",
+    "Pittsburgh Pirates": "PIT",
+    "San Diego Padres": "SDP",
+    "San Francisco Giants": "SFG",
+    "Seattle Mariners": "SEA",
+    "St. Louis Cardinals": "STL",
+    "Tampa Bay Rays": "TB",
+    "Texas Rangers": "TEX",
+    "Toronto Blue Jays": "TOR",
+    "Washington Nationals": "WSH",
+}
+
+
 def _ext_id_for(sport: str, event_id: str) -> str:
     return f"{sport}-{event_id}"
 
 
 def _normalize_team(name: str) -> str:
     return (name or "").strip()
+
+
+def _classify_side(name: str, home: str, away: str) -> str | None:
+    """Classify an h2h/spreads outcome's side by exact equality.
+
+    OddsAPI's outcome `name` field is always exactly equal to the event's own
+    `home_team` / `away_team` string (never an abbreviation or prefix), so
+    exact equality is both correct and safer than prefix matching — prefix
+    matching can mis-assign same-city or same-prefix teams (e.g. "New York
+    Yankees" vs "New York Mets"). Returns None if the outcome name matches
+    neither side (caller should skip it).
+    """
+    if name == home:
+        return "home"
+    if name == away:
+        return "away"
+    return None
 
 
 def _parse_event_to_game(sport: str, event: dict) -> GameDTO | None:
@@ -70,13 +130,17 @@ def _parse_event_to_quotes(
                     continue
                 name = (oc.get("name") or "").strip()
                 if mkey == "h2h":
-                    side = "home" if name and home and name.upper().startswith(home[:3].upper()) else "away"
+                    side = _classify_side(name, home, away)
+                    if side is None:
+                        continue
                     quotes.append(OddsQuoteDTO(
                         market="moneyline", side=side, price_american=price,
                         book=book, captured_at_utc=captured_at,
                     ))
                 elif mkey == "spreads":
-                    side = "home" if name and home and name.upper().startswith(home[:3].upper()) else "away"
+                    side = _classify_side(name, home, away)
+                    if side is None:
+                        continue
                     quotes.append(OddsQuoteDTO(
                         market=spread_name,  # type: ignore[arg-type]
                         side=side, line=oc.get("point"),
@@ -145,8 +209,18 @@ class OddsApiProvider:
                 if ext == ev_ext:
                     matched = ext
                     break
+            if not matched and self.sport == "MLB":
+                # MLB schedule comes from MLB StatsAPI (abbreviation-keyed, e.g.
+                # "NYY") while OddsAPI reports full names ("New York Yankees") —
+                # translate via the explicit mapping instead of prefix-matching,
+                # which mismatched about half the league and could cross-assign
+                # same-city matchups.
+                home_abbr = _MLB_ODDS_API_TEAM_ABBR.get(home)
+                away_abbr = _MLB_ODDS_API_TEAM_ABBR.get(away)
+                if home_abbr and away_abbr:
+                    matched = by_match.get((home_abbr, away_abbr))
             if not matched:
-                # Fall back to prefix match on team names (used when schedule came from a different provider, e.g. MLB StatsAPI).
+                # Fall back to prefix match on team names (used when schedule came from a different provider, e.g. non-MLB sports).
                 for (hcode, acode), ext in by_match.items():
                     if home.upper().startswith(hcode[:3]) and away.upper().startswith(acode[:3]):
                         matched = ext

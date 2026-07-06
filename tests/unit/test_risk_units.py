@@ -32,3 +32,21 @@ def test_suggest_units_tier_lower_than_kelly():
         kelly_cap=0.25, bankroll=1000, unit_size=10,
     )
     assert u == 1.0
+
+
+def test_suggest_units_zero_kelly_means_no_stake():
+    # kelly_fraction <= 0 means Kelly sees no edge — the tier's units must
+    # not be used as a fallback stake in that case (no edge = no stake).
+    u = suggest_units(
+        tier="Very High", edge=0.06, kelly_fraction=0.0,
+        kelly_cap=0.25, bankroll=1000, unit_size=10,
+    )
+    assert u == 0.0
+
+
+def test_suggest_units_negative_kelly_means_no_stake():
+    u = suggest_units(
+        tier="High", edge=0.05, kelly_fraction=-0.02,
+        kelly_cap=0.25, bankroll=1000, unit_size=10,
+    )
+    assert u == 0.0

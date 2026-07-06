@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from freezegun import freeze_time
 
 from sbx.data.db import migrate, reset_engine_for_tests, session_scope
 from sbx.data.schema import Parlay, Recommendation
@@ -16,6 +17,7 @@ from sbx.reporting.formatter import format_evaluation_text
 
 
 @pytest.mark.integration
+@freeze_time("2026-04-17 12:00:00")
 def test_parlay_grading_full_flow(tmp_path, monkeypatch):
     monkeypatch.setenv("SBX_DB_URL", f"sqlite:///{tmp_path/'e2e2c.db'}")
     monkeypatch.setenv("SBX_USE_MOCKS", "1")

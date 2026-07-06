@@ -24,11 +24,11 @@ import numpy as np
 from sbx.core.logging import get_logger
 from sbx.data.db import session_scope
 from sbx.data.schema import ActualResult, Feature, Game
+from sbx.models.registry import _MODELS_DIR
 
 log = get_logger(__name__)
 
 _MIN_ROWS = 10  # minimum games to produce a valid split
-_MODELS_DIR = Path("models")
 
 # Ordered list of feature keys extracted from the DB.
 # Features absent for a game are filled with the column median.
@@ -187,8 +187,21 @@ def _compute_medians(rows: list[dict], feature_keys: list[str]) -> dict[str, flo
 # LightGBM training
 # ---------------------------------------------------------------------------
 
-def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
-    """Train moneyline (binary) and totals (regression) LightGBM models."""
+def train_lgbm(
+    ds: TrainingDataset,
+    model_version: str,
+    *,
+    force_promote: bool = False,
+    lgbm_ml_params: dict | None = None,
+    lgbm_tot_params: dict | None = None,
+) -> TrainResult:
+    """Train moneyline (binary) and totals (regression) LightGBM models.
+
+    ``lgbm_ml_params`` / ``lgbm_tot_params`` (e.g. from ``tune_mlb_lgbm``)
+    override the default hyperparameters for each model. ``force_promote``
+    saves artifacts even when the promotion gate fails (mirrors
+    ``sbx.train.ufc_train.train_ufc_lgbm``).
+    """
     try:
         import lightgbm as lgb
     except ImportError as e:
@@ -218,6 +231,7 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
         "n_estimators": 300,
         "learning_rate": 0.05,
         "num_leaves": 31,
+        **(lgbm_ml_params or {}),
     }
     ml_train_ds = lgb.Dataset(X_train, label=y_ml_train, feature_name=_FEATURE_KEYS)
     ml_val_ds = lgb.Dataset(X_val, label=y_ml_val, reference=ml_train_ds)
@@ -249,6 +263,7 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
         "n_estimators": 300,
         "learning_rate": 0.05,
         "num_leaves": 31,
+        **(lgbm_tot_params or {}),
     }
     tot_train_ds = lgb.Dataset(X_train, label=y_tot_train, feature_name=_FEATURE_KEYS)
     tot_val_ds = lgb.Dataset(X_val, label=y_tot_val, reference=tot_train_ds)
@@ -296,7 +311,7 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
         failures=gate_result.failures,
     )
 
-    if not gate_result.passed:
+    if not gate_result.passed and not force_promote:
         log.warning("lgbm_promotion_failed", failures=gate_result.failures)
         return result  # No artifacts saved — caller checks result.promoted
 
@@ -335,5 +350,104 @@ def train_lgbm(ds: TrainingDataset, model_version: str) -> TrainResult:
 
     result.moneyline_artifact = ml_path
     result.totals_artifact = tot_path
+    result.promoted = True  # artifacts saved, whether via passing gate or force_promote
     log.info("lgbm_artifacts_saved", dir=str(artifact_dir))
     return result
+
+
+def train_mlb_lgbm(
+    date_from: date,
+    date_to: date,
+    model_version: str,
+    force_promote: bool = False,
+    lgbm_ml_params: dict | None = None,
+    lgbm_tot_params: dict | None = None,
+) -> TrainResult:
+    """Train a versioned MLB model end-to-end from a date range.
+
+    Thin wrapper composing the existing ``load_training_data`` →
+    ``walk_forward_split`` → ``train_lgbm`` flow, so callers (``sbx train-mlb``
+    in ``sbx.cli.app`` and the auto-retrain trigger in
+    ``sbx.evaluation.retrain_trigger``) can go straight from a date range to a
+    saved artifact without re-implementing the split/train steps.
+    """
+    rows = load_training_data(date_from, date_to)
+    if len(rows) < _MIN_ROWS:
+        raise ValueError(f"Insufficient training data: {len(rows)} games with features + results")
+    ds = walk_forward_split(rows)
+    return train_lgbm(
+        ds,
+        model_version,
+        force_promote=force_promote,
+        lgbm_ml_params=lgbm_ml_params,
+        lgbm_tot_params=lgbm_tot_params,
+    )
+
+
+def tune_mlb_lgbm(
+    date_from: date,
+    date_to: date,
+    n_trials: int = 60,
+) -> tuple[dict, dict]:
+    """Run Optuna to find best LightGBM hyperparameters for moneyline + totals.
+
+    Reuses the same load/split/matrix-building path as ``train_mlb_lgbm``.
+    Returns ``(lgbm_ml_params, lgbm_tot_params)`` suitable for passing
+    directly to ``train_mlb_lgbm`` / ``train_lgbm``.
+    """
+    try:
+        import lightgbm as lgb
+        import optuna
+    except ImportError as e:
+        raise ImportError("lightgbm and optuna are required for tuning: pip install lightgbm optuna") from e
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+    rows = load_training_data(date_from, date_to)
+    if len(rows) < _MIN_ROWS:
+        raise ValueError(f"Insufficient training data: {len(rows)} games with features + results")
+    ds = walk_forward_split(rows)
+    medians = _compute_medians(ds.train_rows, _FEATURE_KEYS)
+    X_train = _build_matrix(ds.train_rows, _FEATURE_KEYS, medians)
+    X_val = _build_matrix(ds.val_rows, _FEATURE_KEYS, medians)
+
+    y_ml_train = np.array([r["home_win"] for r in ds.train_rows], dtype=np.float32)
+    y_ml_val = np.array([r["home_win"] for r in ds.val_rows], dtype=np.float32)
+    y_tot_train = np.array([r["total_runs"] for r in ds.train_rows], dtype=np.float32)
+    y_tot_val = np.array([r["total_runs"] for r in ds.val_rows], dtype=np.float32)
+
+    def _tune_one(y_train: np.ndarray, y_val: np.ndarray, objective_name: str, metric_name: str) -> dict:
+        train_ds = lgb.Dataset(X_train, label=y_train, feature_name=_FEATURE_KEYS, free_raw_data=False)
+        val_ds = lgb.Dataset(X_val, label=y_val, reference=train_ds, free_raw_data=False)
+
+        def objective(trial: optuna.Trial) -> float:
+            params = {
+                "objective": objective_name,
+                "metric": metric_name,
+                "verbosity": -1,
+                "n_estimators": trial.suggest_int("n_estimators", 200, 1500),
+                "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.15, log=True),
+                "num_leaves": trial.suggest_int("num_leaves", 15, 63),
+                "min_child_samples": trial.suggest_int("min_child_samples", 10, 60),
+                "reg_alpha": trial.suggest_float("reg_alpha", 1e-4, 2.0, log=True),
+                "reg_lambda": trial.suggest_float("reg_lambda", 1e-4, 2.0, log=True),
+                "subsample": trial.suggest_float("subsample", 0.5, 1.0),
+                "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
+            }
+            model = lgb.train(
+                params,
+                train_ds,
+                valid_sets=[val_ds],
+                callbacks=[lgb.early_stopping(30, verbose=False), lgb.log_evaluation(period=-1)],
+            )
+            preds = model.predict(X_val)
+            return float(np.mean((preds - y_val) ** 2))
+
+        study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=42))
+        study.optimize(objective, n_trials=n_trials, show_progress_bar=False)
+        return study.best_params
+
+    ml_best = _tune_one(y_ml_train, y_ml_val, "binary", "binary_logloss")
+    tot_best = _tune_one(y_tot_train, y_tot_val, "regression", "rmse")
+    log.info("mlb_tune_complete", ml_params=ml_best, tot_params=tot_best)
+    return ml_best, tot_best

@@ -1,12 +1,22 @@
 from datetime import date
 
+from freezegun import freeze_time
+
 from sbx.data.db import migrate, session_scope
 from sbx.data.schema import Game, Recommendation
 from sbx.pipelines.ingest_mlb import ingest_mlb_day
 from sbx.pipelines.recommend_mlb import recommend_mlb_day
 from sbx.providers.base import register_default_providers
 
+# Mock-schedule games start between 19:10 and 21:10 UTC on the requested date
+# (see sbx.providers.mock.mock_schedule). recommend_mlb_day now excludes
+# started/finished games from its rerun (see recommend_mlb.py fix), so these
+# tests freeze "now" to a time on the test date but before any game starts —
+# otherwise every game here would look "already started" relative to the
+# real wall clock and recommend_mlb_day would (correctly) generate nothing.
 
+
+@freeze_time("2026-04-17 12:00:00")
 def test_recommend_mlb_day_produces_recs():
     migrate()
     register_default_providers()
@@ -22,6 +32,7 @@ def test_recommend_mlb_day_produces_recs():
             assert r.status in ("proposed", "rejected")
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_recommend_mlb_day_is_idempotent():
     migrate()
     register_default_providers()
@@ -37,6 +48,7 @@ def test_recommend_mlb_day_is_idempotent():
     assert second == first, f"recommend should be idempotent: {first} -> {second}"
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_recommend_uses_stored_odds_when_live_returns_nothing(monkeypatch):
     from sbx.providers import base as providers_base
 
@@ -63,6 +75,7 @@ def test_recommend_uses_stored_odds_when_live_returns_nothing(monkeypatch):
     )
 
 
+@freeze_time("2026-04-18 12:00:00")
 def test_recommend_picks_up_late_posting_odds_on_rerun():
     """Evening pass adds recs for a game whose odds weren't posted at afternoon time.
 
@@ -116,6 +129,7 @@ def test_recommend_picks_up_late_posting_odds_on_rerun():
     )
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_recommend_skips_combos_with_graded_recs():
     """Re-running recommend after grading must not create duplicate recs.
 
@@ -152,6 +166,7 @@ def test_recommend_skips_combos_with_graded_recs():
     )
 
 
+@freeze_time("2026-04-17 12:00:00")
 def test_recommend_mlb_day_preserves_graded_recs():
     from datetime import datetime, timezone
 
@@ -177,3 +192,29 @@ def test_recommend_mlb_day_preserves_graded_recs():
         assert graded.result == "hit"
         total = s.query(Recommendation).count()
     assert total >= first_count, "rerun should not lose graded data"
+
+
+def test_recommend_mlb_day_skips_started_games_on_rerun():
+    """A scheduled rerun after games have started must not delete/regenerate
+    picks for those games — only games still ahead of "now" are touched."""
+    migrate()
+    register_default_providers()
+    d = date(2026, 4, 17)
+
+    with freeze_time("2026-04-17 12:00:00"):
+        ingest_mlb_day(d)
+        recommend_mlb_day(d)
+        with session_scope() as s:
+            before = {r.id: r.status for r in s.query(Recommendation).all()}
+        assert before, "expected recs from the first (pre-start) run"
+
+    # All mock games start between 19:10 and 21:10 UTC — by 21:30 every game
+    # for this date has started, so a rerun must leave the existing recs
+    # untouched (no delete, no regenerate).
+    with freeze_time("2026-04-17 21:30:00"):
+        result = recommend_mlb_day(d)
+        assert result.total_evaluated == 0
+
+        with session_scope() as s:
+            after = {r.id: r.status for r in s.query(Recommendation).all()}
+        assert after == before, "rerun after games started must preserve prior picks unchanged"

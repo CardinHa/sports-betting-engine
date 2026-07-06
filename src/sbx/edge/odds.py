@@ -60,7 +60,7 @@ def devig_shin(p_a_raw: float, p_b_raw: float) -> tuple[float, float]:
     denom = 2.0 * (1.0 - z)
 
     def _p(raw: float) -> float:
-        disc = z * z + 4.0 * (1.0 - z) * raw / total
+        disc = z * z + 4.0 * (1.0 - z) * raw * raw / total
         return (math.sqrt(max(0.0, disc)) - z) / denom
 
     p_a = _p(p_a_raw)
