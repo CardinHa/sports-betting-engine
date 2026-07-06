@@ -68,3 +68,73 @@ def test_realized_payout_miss_is_zero():
 def test_realized_payout_push_and_void_return_stake():
     assert realized_payout(result="push", suggested_stake=15.0, payout_decimal=3.9) == 15.0
     assert realized_payout(result="void", suggested_stake=15.0, payout_decimal=3.9) == 15.0
+
+
+# ---------------------------------------------------------------------------
+# grade_reduced_parlay — sportsbook-accurate parlay settlement (dropped-leg
+# reduced payout instead of voiding/pushing the whole parlay).
+# ---------------------------------------------------------------------------
+
+from sbx.evaluation.parlay_grader import grade_reduced_parlay
+
+
+def test_reduced_parlay_all_hits_pays_original_quote():
+    # Nothing dropped — pays the original pregame-quoted parlay price, which
+    # may not equal the naive product of individual leg decimal odds (books
+    # apply their own parlay/correlation pricing).
+    outcome, payout = grade_reduced_parlay(["hit", "hit"], [1.91, 2.20], quoted_payout_decimal=4.5)
+    assert outcome == "hit"
+    assert payout == 4.5
+
+
+def test_reduced_parlay_one_push_two_hits_drops_pushed_leg():
+    # 3-leg parlay, one leg pushes — the reduced parlay pays at the product
+    # of the two surviving hit legs' decimal odds, not the original 3-leg price.
+    outcome, payout = grade_reduced_parlay(
+        ["hit", "push", "hit"], [1.91, 1.50, 2.20], quoted_payout_decimal=9.0,
+    )
+    assert outcome == "hit"
+    assert payout == pytest.approx(1.91 * 2.20)
+
+
+def test_reduced_parlay_one_void_two_hits_drops_voided_leg():
+    outcome, payout = grade_reduced_parlay(
+        ["hit", "void", "hit"], [1.80, 2.05, 2.50], quoted_payout_decimal=9.0,
+    )
+    assert outcome == "hit"
+    assert payout == pytest.approx(1.80 * 2.50)
+
+
+def test_reduced_parlay_one_push_one_miss_is_miss():
+    # A miss always loses the parlay outright, regardless of a pushed leg.
+    outcome, payout = grade_reduced_parlay(["push", "miss"], [1.50, 2.00], quoted_payout_decimal=3.0)
+    assert outcome == "miss"
+    assert payout == 0.0
+
+
+def test_reduced_parlay_all_push_is_full_push():
+    outcome, payout = grade_reduced_parlay(["push", "push"], [1.91, 2.20], quoted_payout_decimal=4.2)
+    assert outcome == "push"
+    assert payout == 1.0
+
+
+def test_reduced_parlay_all_push_and_void_is_full_push():
+    outcome, payout = grade_reduced_parlay(["push", "void"], [1.91, 2.20], quoted_payout_decimal=4.2)
+    assert outcome == "push"
+    assert payout == 1.0
+
+
+def test_reduced_parlay_unsettled_leg_returns_none():
+    outcome, payout = grade_reduced_parlay(["hit", None], [1.91, 2.20], quoted_payout_decimal=4.2)
+    assert outcome is None
+    assert payout == 0.0
+
+
+def test_reduced_parlay_empty_raises():
+    with pytest.raises(ValueError):
+        grade_reduced_parlay([], [], quoted_payout_decimal=1.0)
+
+
+def test_reduced_parlay_mismatched_lengths_raises():
+    with pytest.raises(ValueError):
+        grade_reduced_parlay(["hit", "hit"], [1.91], quoted_payout_decimal=1.0)

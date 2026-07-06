@@ -311,10 +311,37 @@ class Parlay(Base):
     result: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     realized_units: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     realized_payout: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # The decimal odds actually paid at grading time. Equal to ``payout_decimal``
+    # (the pregame quote) when every leg hits outright; when one or more legs
+    # push/void, books drop those legs and re-price the parlay to the product
+    # of the surviving legs' decimal odds — this column records that reduced
+    # price so it's auditable separately from the original quote. None until
+    # graded.
+    graded_payout_decimal: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     model_version: Mapped[str] = mapped_column(String(32))
     created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     graded_at_utc: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     legs: Mapped[list["ParlayLeg"]] = relationship(back_populates="parlay", cascade="all, delete-orphan")
+
+
+class RegradeAudit(Base):
+    """Sidecar audit trail for ``sbx regrade``.
+
+    Every value the regrade command overwrites is snapshotted here first —
+    (table, record id, field, old value, new value, timestamp) — so a
+    correction to devig math or grading rules is fully reversible and
+    auditable, never a silent overwrite. ``old_value``/``new_value`` are
+    stored as strings (the underlying fields are floats or short result
+    labels) to keep this table generic across Recommendation and Parlay rows.
+    """
+    __tablename__ = "regrade_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    table_name: Mapped[str] = mapped_column(String(32), index=True)
+    record_id: Mapped[int] = mapped_column(Integer, index=True)
+    field: Mapped[str] = mapped_column(String(32))
+    old_value: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    new_value: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    regraded_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class ParlayLeg(Base):
