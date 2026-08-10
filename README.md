@@ -85,4 +85,4 @@ mypy src/sbx/
 
 ## Design
 
-See `docs/superpowers/specs/2026-04-16-sports-betting-engine-design.md`
+See `docs/design/2026-04-16-sports-betting-engine-design.md`

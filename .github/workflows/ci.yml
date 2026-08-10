@@ -25,7 +25,7 @@ jobs:
         run: uv sync --extra dev
 
       - name: Lint (ruff)
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests scripts
 
       - name: Import smoke test
         run: uv run python -c "import sbx.cli.app"

@@ -19,29 +19,19 @@ from __future__ import annotations
 
 import argparse
 import json
-import pickle
 import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+from datetime import date
 
 import numpy as np
 
-from sbx.train.walk_forward import (
-    _build_matrix,
-    _FEATURE_KEYS,
-    load_training_data,
-    walk_forward_split,
-)
 from sbx.edge.odds import american_to_decimal
-from sbx.edge.value import disciplined_no_bet_reason, shrink_to_market
-from datetime import date
+from sbx.edge.value import disciplined_no_bet_reason, expected_value, shrink_to_market
+from sbx.models.registry import ModelNotFound, artifact_dir, load_moneyline, load_totals
+from sbx.train.walk_forward import build_matrix, load_training_data, walk_forward_split
 
-
-_MODELS_DIR = Path("models")
 _ASSUMED_ML_PRICE = -110    # hypothetical market price for both moneyline sides
 _KELLY_FRACTION = 0.25      # quarter-Kelly staking
-_MAX_STAKE = 3.0             # cap per bet in units
+_MAX_STAKE = 3.0            # cap per bet in units
 
 
 def _payout_multiplier(price: int) -> float:
@@ -69,31 +59,24 @@ def _max_drawdown(cum_pnl: list[float]) -> float:
 
 
 def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
-    model_dir = _MODELS_DIR / model_version
-    ml_pkl = model_dir / "moneyline.pkl"
-    tot_pkl = model_dir / "totals.pkl"
-
-    if not ml_pkl.exists():
-        print(f"Moneyline artifact not found: {ml_pkl}")
+    try:
+        ml_artifact = load_moneyline(model_version)
+        tot_artifact = load_totals(model_version)
+    except (ModelNotFound, FileNotFoundError) as exc:
+        print(f"Model artifact not found: {exc}")
         sys.exit(1)
 
-    meta_path = model_dir / "metadata.json"
-    with open(meta_path) as f:
+    with open(artifact_dir(model_version) / "metadata.json") as f:
         meta = json.load(f)
-
-    with open(ml_pkl, "rb") as f:
-        ml_artifact = pickle.load(f)
-    with open(tot_pkl, "rb") as f:
-        tot_artifact = pickle.load(f)
 
     ml_model = ml_artifact["model"]
     calibrator = ml_artifact["calibrator"]
     medians = ml_artifact["medians"]
+    feature_keys = ml_artifact["feature_keys"]
     tot_model = tot_artifact["model"]
 
-    # Use the same date range as training
-    date_from_str = meta.get("train_end_date", "2021-04-01")
-    date_from = date(2015, 1, 1)  # broad range; walk_forward_split will produce consistent test split
+    # Broad range; walk_forward_split reproduces the training-time test split.
+    date_from = date(2015, 1, 1)
     date_to = date(2026, 12, 31)
 
     print(f"\nLoading test data for {model_version}...")
@@ -110,7 +93,7 @@ def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
         f"({test_rows[0]['start_time_utc'].date()} -> {test_rows[-1]['start_time_utc'].date()})"
     )
 
-    X_test = _build_matrix(test_rows, _FEATURE_KEYS, medians)
+    X_test = build_matrix(test_rows, feature_keys, medians)
     y_ml_test = np.array([r["home_win"] for r in test_rows], dtype=np.float32)
     y_tot_test = np.array([r["total_runs"] for r in test_rows], dtype=np.float32)
 
@@ -127,7 +110,7 @@ def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
     print("\n-- Calibration (moneyline: predicted vs actual home-win rate) ---")
     print(f"{'Bucket':>14}  {'Predicted':>9}  {'Actual':>7}  {'N':>5}  {'Gap':>7}")
     bins = np.linspace(0.10, 0.90, 9)
-    for lo, hi in zip(bins[:-1], bins[1:]):
+    for lo, hi in zip(bins[:-1], bins[1:], strict=True):
         mask = (cal_ml >= lo) & (cal_ml < hi)
         n = int(mask.sum())
         if n < 5:
@@ -159,7 +142,7 @@ def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
     # -----------------------------------------------------------------------
     tot_rmse = float(np.sqrt(np.mean((tot_preds - y_tot_test) ** 2)))
     tot_mae = float(np.mean(np.abs(tot_preds - y_tot_test)))
-    print(f"\n-- Totals regression summary ------------------------------------")
+    print("\n-- Totals regression summary ------------------------------------")
     print(f"  RMSE: {tot_rmse:.4f} runs")
     print(f"  MAE:  {tot_mae:.4f} runs")
     print(f"  Pred mean: {tot_preds.mean():.2f}  Actual mean: {y_tot_test.mean():.2f}")
@@ -173,7 +156,7 @@ def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
     n_bets = 0
     cum_pnl: list[float] = []
 
-    for prob, edge, won in zip(cal_ml, edges, y_ml_test):
+    for prob, edge, won in zip(cal_ml, edges, y_ml_test, strict=True):
         if edge < min_edge:
             cum_pnl.append(total_pnl)
             continue
@@ -196,18 +179,17 @@ def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
     # -----------------------------------------------------------------------
     # 5. Disciplined gate replay
     # -----------------------------------------------------------------------
-    print(f"\n-- Disciplined gate replay (assumed -110/-110 market, fair=0.476) ---")
+    print("\n-- Disciplined gate replay (assumed -110/-110 market, fair=0.476) ---")
     # Devigged -110/-110: implied = 110/210 ≈ 0.524 per side → fair = 0.5 exactly after devig
     _FAIR = 0.476   # 1/2.1 ≈ -110 implied
     _ASSUMED_PRICE = -110
     _ASSUMED_DEC = american_to_decimal(_ASSUMED_PRICE)
     gate_passed = []
     gate_failed = []
-    for i, (prob, won) in enumerate(zip(cal_ml, y_ml_test)):
+    for prob, won in zip(cal_ml, y_ml_test, strict=True):
         shrunk = shrink_to_market(float(prob), _FAIR, _ASSUMED_PRICE,
                                   w_longshot=0.25, w_dog=0.50, w_near=0.50, w_heavy_fav=0.65)
         edge_fair = shrunk - _FAIR
-        from sbx.edge.value import expected_value
         ev = expected_value(shrunk, _ASSUMED_DEC)
         reason = disciplined_no_bet_reason(
             shrunk_prob=shrunk, fair_prob=_FAIR, edge_fair=edge_fair, ev=ev,
@@ -248,25 +230,25 @@ def run_backtest(model_version: str, min_edge: float = 0.0) -> None:
     # 6. Model summary
     # -----------------------------------------------------------------------
     brier = float(np.mean((cal_ml - y_ml_test) ** 2))
-    print(f"\n-- Model summary -----------------------------------------------")
+    print("\n-- Model summary -----------------------------------------------")
     print(f"  Model:      {model_version}")
     print(f"  Test games: {len(test_rows)}")
     print(f"  Brier:      {brier:.4f}  (baseline 0.25)")
     print(f"  Prob std:   {cal_ml.std():.4f}")
     print(f"  Label mean: {y_ml_test.mean():.3f}  (should be ~0.50)")
-    print(f"  Feature count: {len(_FEATURE_KEYS)}")
+    print(f"  Feature count: {len(feature_keys)}")
 
     stored_ml = meta.get("moneyline_metrics", {})
-    print(f"\n  Stored train metrics:")
+    print("\n  Stored train metrics:")
     print(f"    n_train={stored_ml.get('n_train')}  n_val={stored_ml.get('n_val')}  n_test={stored_ml.get('n_test')}")
     print(f"    cal_brier={stored_ml.get('calibrated_brier')}  prob_std={stored_ml.get('calibrated_std')}")
 
     # -----------------------------------------------------------------------
     # 7. Feature importance
     # -----------------------------------------------------------------------
-    print(f"\n-- Feature importance (gain) ------------------------------------")
+    print("\n-- Feature importance (gain) ------------------------------------")
     imp = ml_model.feature_importance(importance_type="gain")
-    pairs = sorted(zip(_FEATURE_KEYS, imp), key=lambda x: -x[1])
+    pairs = sorted(zip(feature_keys, imp, strict=True), key=lambda x: -x[1])
     max_gain = max(imp) if max(imp) > 0 else 1
     for k, v in pairs[:15]:
         bar = "#" * int(v / max_gain * 30)

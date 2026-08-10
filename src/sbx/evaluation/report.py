@@ -3,16 +3,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
+from sqlalchemy import select
+
 from sbx.data.db import session_scope
 from sbx.data.schema import (
-    CalibrationPoint as CalibrationPointModel,
-)
-from sbx.data.schema import (
+    Bout,
     EvaluationRun,
+    Fighter,
     Game,
     Parlay,
     ParlayLeg,
     Recommendation,
+)
+from sbx.data.schema import (
+    CalibrationPoint as CalibrationPointModel,
 )
 from sbx.evaluation.grader import GradeResult, grade_recommendations
 from sbx.evaluation.metrics import (
@@ -231,4 +235,159 @@ def build_evaluation_report(
         parlay_calibration=p_cal,
         parlay_roi_flat=p_rf,
         parlay_roi_tiered=p_rt,
+    )
+
+
+@dataclass
+class UfcEvaluationReport:
+    date_from: date
+    date_to: date
+    total_recs: int
+    settled: int
+    hits: int
+    hit_rate: float
+    brier: float
+    roi_flat: RoiResult
+    roi_tiered: RoiResult
+    by_tier: list[HitRateRow]
+    by_weight_class: list[HitRateRow]
+    calibration: list[CalibrationBin]
+
+
+def build_ufc_evaluation_report(
+    date_from: date,
+    date_to: date,
+    model_version: str | None = None,
+) -> UfcEvaluationReport:
+    """Grade UFC recommendations in range, then aggregate calibration + ROI.
+
+    Mirrors build_evaluation_report (MLB) but for singles-only UFC markets:
+    no parlay section, and the hit-rate breakdown is by tier and weight class.
+    Weight class isn't stored on the Recommendation, so each rec is matched
+    back to its Bout through the fighter names recorded in rationale_json —
+    the same resolution the UFC grader uses.
+    """
+    from sbx.evaluation.ufc_grader import grade_ufc_recommendations, resolve_fighter_id
+
+    grade_ufc_recommendations(date_from, date_to)
+
+    start_dt = datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC)
+    end_dt = datetime(date_to.year, date_to.month, date_to.day, tzinfo=UTC) + timedelta(days=1)
+
+    with session_scope() as s:
+        stmt = (
+            select(Recommendation)
+            .join(Game, Recommendation.game_id == Game.id)
+            .where(
+                Recommendation.sport == "UFC",
+                Recommendation.result.isnot(None),
+                Game.start_time_utc >= start_dt,
+                Game.start_time_utc < end_dt,
+            )
+        )
+        if model_version:
+            stmt = stmt.where(Recommendation.model_version == model_version)
+        recs_orm = list(s.scalars(stmt))
+
+        name_map = {
+            f.name.lower().strip(): f.id for f in s.scalars(select(Fighter))
+        }
+        bout_weight_classes: dict[frozenset[int], str | None] = {
+            frozenset({b.fighter_a_id, b.fighter_b_id}): b.weight_class
+            for b in s.scalars(select(Bout).where(
+                Bout.event_date >= start_dt - timedelta(days=3),
+                Bout.event_date < end_dt + timedelta(days=3),
+            ))
+        }
+
+        def _weight_class(rec: Recommendation) -> str | None:
+            rationale = rec.rationale_json or {}
+            fa = rationale.get("fighter_a")
+            fb = rationale.get("fighter_b")
+            if not fa or not fb:
+                return None
+            fa_id = resolve_fighter_id(fa, name_map)
+            fb_id = resolve_fighter_id(fb, name_map)
+            if fa_id is None or fb_id is None:
+                return None
+            return bout_weight_classes.get(frozenset({fa_id, fb_id}))
+
+        rec_dicts = [
+            {
+                "model_prob": r.model_prob,
+                "result": r.result,
+                "market": r.market,
+                "tier": r.tier,
+                "suggested_units": r.suggested_units,
+                "price_american": r.price_american,
+                "status": r.status,
+                "model_version": r.model_version,
+                "weight_class": _weight_class(r),
+            }
+            for r in recs_orm
+        ]
+
+        b = brier_score(rec_dicts)
+        by_tier = hit_rate_breakdown(rec_dicts, "tier")
+        by_weight_class = hit_rate_breakdown(rec_dicts, "weight_class")
+        rf = roi_flat(rec_dicts)
+        rt = roi_tiered(rec_dicts)
+        cal = reliability_curve(rec_dicts, n_bins=10)
+
+        settled = sum(1 for r in rec_dicts if r["status"] == "settled")
+        hits = sum(
+            1 for r in rec_dicts
+            if r["status"] == "settled" and r["result"] == "hit"
+        )
+        hit_rate = hits / settled if settled > 0 else 0.0
+
+        run = EvaluationRun(
+            sport="UFC",
+            date_from=start_dt,
+            date_to=end_dt,
+            model_version=model_version,
+            total_recs=len(rec_dicts),
+            total_graded=sum(1 for r in rec_dicts if r["result"] is not None),
+            brier_score=round(b, 6),
+            hit_rate=round(hit_rate, 4) if settled > 0 else None,
+            roi_flat=rf.roi_pct,
+            roi_tiered=rt.roi_pct,
+            metrics_json={
+                "hit_rates_tier": [
+                    {"group": r.group, "total": r.total, "hits": r.hits, "rate": r.rate}
+                    for r in by_tier
+                ],
+                "hit_rates_weight_class": [
+                    {"group": r.group, "total": r.total, "hits": r.hits, "rate": r.rate}
+                    for r in by_weight_class
+                ],
+            },
+            created_at_utc=datetime.now(tz=UTC),
+        )
+        s.add(run)
+        s.flush()
+
+        for cb in cal:
+            s.add(CalibrationPointModel(
+                eval_run_id=run.id,
+                bin_lower=cb.bin_lower,
+                bin_upper=cb.bin_upper,
+                mean_predicted=cb.mean_predicted,
+                mean_observed=cb.mean_observed,
+                count=cb.count,
+            ))
+
+    return UfcEvaluationReport(
+        date_from=date_from,
+        date_to=date_to,
+        total_recs=len(rec_dicts),
+        settled=settled,
+        hits=hits,
+        hit_rate=hit_rate,
+        brier=b,
+        roi_flat=rf,
+        roi_tiered=rt,
+        by_tier=by_tier,
+        by_weight_class=by_weight_class,
+        calibration=cal,
     )

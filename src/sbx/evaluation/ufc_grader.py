@@ -34,7 +34,11 @@ class UfcGradeResult:
     skipped: int = 0
 
 
-def _name_to_fighter_id(name: str, name_map: dict[str, int]) -> int | None:
+def resolve_fighter_id(name: str, name_map: dict[str, int]) -> int | None:
+    """Resolve a fighter name to an id, tolerating minor spelling variation.
+
+    Also used by the evaluation report to match recommendations back to bouts.
+    """
     key = name.lower().strip()
     if key in name_map:
         return name_map[key]
@@ -91,8 +95,8 @@ def grade_ufc_recommendations(date_from: date, date_to: date) -> UfcGradeResult:
             fa_name = rationale.get("fighter_a") or game.home_team
             fb_name = rationale.get("fighter_b") or game.away_team
 
-            fa_id = _name_to_fighter_id(fa_name, name_map)
-            fb_id = _name_to_fighter_id(fb_name, name_map)
+            fa_id = resolve_fighter_id(fa_name, name_map)
+            fb_id = resolve_fighter_id(fb_name, name_map)
 
             if fa_id is None or fb_id is None:
                 log.warning(
