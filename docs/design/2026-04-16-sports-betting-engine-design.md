@@ -4,7 +4,6 @@
 - **Date:** 2026-04-16
 - **Status:** Draft for review
 - **Scope of this spec:** MLB end-to-end MVP (Phases 1 + 2 combined: foundation + learning loop). NBA and NFL extension are covered at the outline level only; they will get their own spec cycles.
-- **Project root:** `C:\Users\cardi\VSC-workspace\sports-betting-engine\` (sibling of `ai-trader`).
 
 ---
 

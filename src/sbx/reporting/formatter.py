@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sbx.evaluation.report import UfcEvaluationReport
 
 
 def format_recommendation_text(rec: dict, result_badge: str = "") -> str:
@@ -244,13 +248,7 @@ def format_evaluation_text(report) -> str:
     return "\n".join(lines)
 
 
-def format_ufc_evaluation_text(report: UfcEvaluationReport) -> str:  # noqa: F821 — type: ignore[name-defined]
-    # `UfcEvaluationReport` / `sbx.evaluation.report.build_ufc_evaluation_report`
-    # (called from `sbx evaluate-ufc` in cli/app.py) do not exist anywhere in this
-    # codebase — a pre-existing latent bug (the command is broken at runtime),
-    # out of scope for this lint pass. Left as a lazily-evaluated annotation
-    # (PEP 563) rather than fixed here to avoid inventing behavior in a
-    # lint-only change.
+def format_ufc_evaluation_text(report: UfcEvaluationReport) -> str:
     lines = [
         f"{'='*60}",
         "  UFC EVALUATION REPORT",

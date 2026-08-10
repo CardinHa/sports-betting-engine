@@ -148,7 +148,7 @@ def walk_forward_split(rows: list[dict], train_pct: float = 0.60, val_pct: float
 # Feature matrix builder
 # ---------------------------------------------------------------------------
 
-def _build_matrix(rows: list[dict], feature_keys: list[str], medians: dict[str, float] | None = None) -> np.ndarray:
+def build_matrix(rows: list[dict], feature_keys: list[str], medians: dict[str, float] | None = None) -> np.ndarray:
     """Convert row dicts to a float32 numpy matrix.
 
     Unknown features are filled with the column median (from training set when
@@ -177,7 +177,7 @@ def _build_matrix(rows: list[dict], feature_keys: list[str], medians: dict[str, 
 
 
 def _compute_medians(rows: list[dict], feature_keys: list[str]) -> dict[str, float]:
-    X = _build_matrix(rows, feature_keys)
+    X = build_matrix(rows, feature_keys)
     return {k: float(np.nanmedian(X[:, i])) for i, k in enumerate(feature_keys)}
 
 
@@ -208,9 +208,9 @@ def train_lgbm(
     result = TrainResult(model_version=model_version)
     medians = _compute_medians(ds.train_rows, _FEATURE_KEYS)
 
-    X_train = _build_matrix(ds.train_rows, _FEATURE_KEYS, medians)
-    X_val = _build_matrix(ds.val_rows, _FEATURE_KEYS, medians)
-    X_test = _build_matrix(ds.test_rows, _FEATURE_KEYS, medians)
+    X_train = build_matrix(ds.train_rows, _FEATURE_KEYS, medians)
+    X_val = build_matrix(ds.val_rows, _FEATURE_KEYS, medians)
+    X_test = build_matrix(ds.test_rows, _FEATURE_KEYS, medians)
 
     y_ml_train = np.array([r["home_win"] for r in ds.train_rows], dtype=np.float32)
     y_ml_val = np.array([r["home_win"] for r in ds.val_rows], dtype=np.float32)
@@ -405,8 +405,8 @@ def tune_mlb_lgbm(
         raise ValueError(f"Insufficient training data: {len(rows)} games with features + results")
     ds = walk_forward_split(rows)
     medians = _compute_medians(ds.train_rows, _FEATURE_KEYS)
-    X_train = _build_matrix(ds.train_rows, _FEATURE_KEYS, medians)
-    X_val = _build_matrix(ds.val_rows, _FEATURE_KEYS, medians)
+    X_train = build_matrix(ds.train_rows, _FEATURE_KEYS, medians)
+    X_val = build_matrix(ds.val_rows, _FEATURE_KEYS, medians)
 
     y_ml_train = np.array([r["home_win"] for r in ds.train_rows], dtype=np.float32)
     y_ml_val = np.array([r["home_win"] for r in ds.val_rows], dtype=np.float32)

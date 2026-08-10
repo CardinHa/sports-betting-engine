@@ -63,6 +63,8 @@ def hit_rate_breakdown(recs: list[dict], group_by: str) -> list[HitRateRow]:
             key = f"{r['market']}/{r['tier']}"
         elif group_by == "model_version":
             key = r.get("model_version", "unknown")
+        elif group_by == "weight_class":
+            key = r.get("weight_class") or "unknown"
         else:
             key = "all"
         groups[key].append(r)
