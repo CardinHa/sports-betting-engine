@@ -14,13 +14,16 @@ Produces quantitative reports with reasoning, stats, confidence ratings, histori
 sbx doctor
 
 # Ingest today's MLB schedule + odds (mock data)
-sbx ingest --date 2026-04-17
+# Use today's date — `recommend` only evaluates games that haven't started yet,
+# so a past date produces zero recommendations.
+$today = Get-Date -Format yyyy-MM-dd
+sbx ingest --date $today
 
 # Generate recommendations
-sbx recommend --date 2026-04-17
+sbx recommend --date $today
 
 # View report
-sbx show --date 2026-04-17
+sbx show --date $today
 
 # Full smoke test
 .\scripts\smoke.ps1
@@ -47,20 +50,27 @@ CLI (Typer) → Pipelines → Features + Models → Edge/Risk → Reporting
 
 ## Daily automation (Windows Task Scheduler)
 
-Two scheduled tasks keep data flowing without manual runs:
+Five scheduled tasks keep data flowing without manual runs:
 
-- **DailyMorning** (default 10:00 local) — `sbx results -d <yesterday>` then `sbx grade --from <yesterday> --to <yesterday>`
-- **DailyAfternoon** (default 16:00 local) — `sbx ingest -d <today>` then `sbx recommend -d <today>`
+- **DailyMorning** (default 10:00 local) — `sbx results -d <yesterday>` for each sport, then `sbx grade --from <yesterday> --to <yesterday>`
+- **DailyMidday** (default 12:00 local) — `sbx ingest` + `sbx recommend` to catch early-afternoon first pitches
+- **DailyAfternoon** (default 16:00 local) — `sbx ingest -d <today>` then `sbx recommend -d <today>` (main pass, incl. other sports)
+- **DailyEvening** (default 18:00 local) — re-ingest + re-recommend to capture late-posting MLB odds
+- **DailyLateNight** (default 22:00 local) — final re-ingest + re-recommend for very late west-coast starts
+
+Ingest and recommend are idempotent for ungraded data, so the overlapping passes are safe.
 
 Install (idempotent — re-running updates the times):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install_scheduled_tasks.ps1
 # Custom times:
-powershell -ExecutionPolicy Bypass -File scripts\install_scheduled_tasks.ps1 -MorningTime 09:30 -AfternoonTime 15:30
+powershell -ExecutionPolicy Bypass -File scripts\install_scheduled_tasks.ps1 `
+    -MorningTime 09:30 -MiddayTime 11:30 -AfternoonTime 15:30 `
+    -EveningTime 19:00 -LateNightTime 22:30
 ```
 
-Logs land in `data\logs\daily_<date>_<morning|afternoon>.log`.
+Logs land in `data\logs\daily_<date>_<morning|midday|afternoon|evening|latenight>.log`.
 
 Inspect / trigger / remove:
 
@@ -79,8 +89,8 @@ Tasks run only when the user is logged on (no stored password). Times are local 
 pytest tests/ -v                     # all tests
 pytest tests/unit/ -v                # unit only
 pytest tests/integration/ -v -m integration  # e2e
-ruff check src/ tests/
-mypy src/sbx/
+ruff check src/ tests/ scripts/         # enforced in CI
+mypy src/sbx/                # strict mode configured; not currently clean, not enforced in CI
 ```
 
 ## Design
